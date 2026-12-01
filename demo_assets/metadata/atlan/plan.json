@@ -1,0 +1,1048 @@
+{
+  "slug": "harborview_university",
+  "connector": "snowflake",
+  "database": "HARBORVIEW_UNIVERSITY_DEMO",
+  "schema": "UNIVERSITY",
+  "glossary": {
+    "name": "University Enrollment, Retention and Sponsored Research (demo)",
+    "description": "Synthetic data for a fictional three-campus public flagship university: census-day enrollment by term, campus, program, class standing and residency (Fall 2022 to Fall 2026), entering fall cohorts with retention and four- and six-year graduation outcomes (Fall 2018 to Fall 2025), and monthly sponsored-research spending by award budget period (July 2022 to October 2026). Three facts sit on a date dimension that carries academic, fiscal and calendar hierarchies, plus campus, program, classification, residency and award dimensions. It answers how many students the university has and how that is changing, what its retention and graduation rates are on the IPEDS definition, and how much sponsored research it spends by fiscal year and by award period. The data already lives in Snowflake (HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY) behind an AtScale SML model; this catalog was backfilled from that model and its documentation, without access to the data."
+  },
+  "terms": [
+    {
+      "name": "Census Day",
+      "abbreviation": "",
+      "description": "The fixed day each term when enrollment is counted: 15 September (Fall), 1 February (Spring), 15 June (Summer). Synonyms: census date. Metrics: census_headcount, census_fte."
+    },
+    {
+      "name": "Census Headcount",
+      "abbreviation": "",
+      "description": "Students enrolled on a term's census day. Fall 2026: 38,776. Business rules: A snapshot: never summed across terms. A year's headcount is its fall census (the census of record). Synonyms: headcount, enrollment, student count. Metrics: census_headcount, census_headcount_prior_year, headcount_growth_vs_prior_year."
+    },
+    {
+      "name": "Census of Record",
+      "abbreviation": "",
+      "description": "The fall census, which is the official headcount for an academic or fiscal year. Business rules: By calendar year the first census is Spring (2026: 35,532), which is not the census of record. Synonyms: official headcount, fall census. Metrics: census_headcount."
+    },
+    {
+      "name": "FTE",
+      "abbreviation": "FTE",
+      "description": "Full-time-equivalent students: credit hours divided by 15 for undergraduates or 12 for graduates, on the census day. Business rules: A snapshot like headcount. Synonyms: full-time equivalent. Metrics: census_fte."
+    },
+    {
+      "name": "Credit Hour",
+      "abbreviation": "",
+      "description": "One semester credit hour of enrollment, counted on the census day. Business rules: Additive across terms. Synonyms: SCH, student credit hour. Metrics: credit_hours, credit_hours_per_student, tuition_per_credit_hour."
+    },
+    {
+      "name": "Tuition Revenue",
+      "abbreviation": "",
+      "description": "Tuition charged for census enrollment: credit hours times the residency rate. Tuition only; no state appropriation or auxiliaries. Synonyms: tuition. Metrics: tuition_revenue, tuition_per_credit_hour, tuition_revenue_prior_year, tuition_revenue_growth_vs_prior_year."
+    },
+    {
+      "name": "Term",
+      "abbreviation": "",
+      "description": "An academic term: Fall (16 Aug-31 Dec), Spring (1 Jan-15 May) or Summer (16 May-15 Aug), named 'Fall 2026' etc. Synonyms: semester, session."
+    },
+    {
+      "name": "Academic Year",
+      "abbreviation": "",
+      "description": "Fall through Summer: AY2026-27 is Fall 2026, Spring 2027 and Summer 2027. Business rules: The reporting year for enrollment and retention; its headcount is the fall census. Synonyms: AY, school year."
+    },
+    {
+      "name": "Fiscal Year",
+      "abbreviation": "FY",
+      "description": "1 July to 30 June, named for the year it ends in: FY2027 started 2026-07-01. Synonyms: financial year. Metrics: grant_expenditures_fiscal_ytd, grant_expenditures_prior_fiscal_year."
+    },
+    {
+      "name": "Award Period",
+      "abbreviation": "",
+      "description": "One twelve-month budget year of a sponsored award, running from the award's own start date on the sponsor's calendar. HSU-1042 Year 2 is 2025-09-01 to 2026-08-31. Business rules: Sponsors report on award periods, not fiscal years; a fiscal-year figure is a different window. Synonyms: award year, budget period, budget year. Metrics: award_period_budget_spent."
+    },
+    {
+      "name": "Sponsored Award",
+      "abbreviation": "",
+      "description": "A research grant or contract from an external sponsor, numbered 'HSU-nnnn'. Synonyms: grant, award, sponsored project."
+    },
+    {
+      "name": "Sponsor Type",
+      "abbreviation": "",
+      "description": "Kind of sponsor: Federal, State, Foundation or Industry. Synonyms: funder type."
+    },
+    {
+      "name": "FTFT Cohort",
+      "abbreviation": "FTFT",
+      "description": "First-time, full-time, degree-seeking students entering in the fall: the IPEDS cohort. Business rules: The only valid denominator for retention and graduation rates. Synonyms: IPEDS cohort, first-time full-time cohort. Metrics: ftft_cohort."
+    },
+    {
+      "name": "All New First-Year Students",
+      "abbreviation": "",
+      "description": "Every new first-year student, adding part-time, non-degree and late admits to the FTFT cohort. Business rules: Context only. Using it as the retention denominator is wrong (Fall 2025: 71.2% instead of 86.7%). Synonyms: all new freshmen. Metrics: all_new_first_year_students."
+    },
+    {
+      "name": "Fall-to-Fall Retention Rate",
+      "abbreviation": "",
+      "description": "Share of an FTFT cohort enrolled on the following fall's census day. Business rules: Retained to Second Fall / FTFT Cohort, as a ratio of sums. Synonyms: retention rate, first-year retention. Metrics: fall_to_fall_retention_rate, retained_to_second_fall."
+    },
+    {
+      "name": "Graduation Rate",
+      "abbreviation": "",
+      "description": "Share of an FTFT cohort that graduated within four or six years (six years is 150% of normal time). Business rules: Divide only by cohorts old enough to observe the outcome. Synonyms: completion rate. Metrics: four_year_graduation_rate, six_year_graduation_rate, graduated_in_four_years, graduated_in_six_years."
+    },
+    {
+      "name": "Observable Cohort",
+      "abbreviation": "",
+      "description": "The FTFT cohort size of cohorts old enough to observe a graduation outcome: Fall 2022 and earlier for four years, Fall 2020 and earlier for six. Metrics: four_year_cohort_observable, six_year_cohort_observable."
+    },
+    {
+      "name": "Grant Expenditures",
+      "abbreviation": "",
+      "description": "Direct plus indirect costs charged to sponsored awards. Synonyms: research expenditures, sponsored research spend. Metrics: grant_expenditures, grant_direct_costs, grant_indirect_costs, grant_expenditures_fiscal_ytd, grant_expenditures_prior_fiscal_year."
+    },
+    {
+      "name": "Indirect Cost Rate",
+      "abbreviation": "",
+      "description": "Facilities and administrative (F&A) costs as a share of direct costs: negotiated per award, and realised in spend. Synonyms: F&A rate, overhead rate. Metrics: indirect_cost_rate_realised."
+    },
+    {
+      "name": "Budget Allotted",
+      "abbreviation": "",
+      "description": "The award period budget spread evenly over its twelve months; summed through a month it is the budget elapsed. Synonyms: allotment, budget to date. Metrics: award_budget_allotted."
+    },
+    {
+      "name": "Burn Rate",
+      "abbreviation": "",
+      "description": "Spend against the budget elapsed so far; 100% is exactly on pace. Synonyms: spend rate. Metrics: grant_burn_rate."
+    },
+    {
+      "name": "Award Period Budget",
+      "abbreviation": "",
+      "description": "The full budget of one award period. Synonyms: period budget, annual award budget. Metrics: award_period_budget, award_period_budget_spent."
+    },
+    {
+      "name": "Residency",
+      "abbreviation": "",
+      "description": "Tuition residency status: In-State, Out-of-State or International. Synonyms: tuition status."
+    },
+    {
+      "name": "College",
+      "abbreviation": "",
+      "description": "A college or school of the university; eight in all. Synonyms: school, faculty."
+    },
+    {
+      "name": "Program",
+      "abbreviation": "",
+      "description": "A degree program within a college. Synonyms: programme, major, degree program."
+    },
+    {
+      "name": "Campus",
+      "abbreviation": "",
+      "description": "One of the university's three campuses. Synonyms: site."
+    },
+    {
+      "name": "Student Level",
+      "abbreviation": "",
+      "description": "Undergraduate or Graduate, with class standing below it. Synonyms: level, class standing."
+    }
+  ],
+  "tables": [
+    {
+      "name": "DIM_DATE",
+      "description": "Shared date dimension with one row per day from 2018-07-01 to 2027-06-30 (3,287 days per the repo documentation), carrying three calendars side by side: the academic calendar (Academic Year > Term > Day), the fiscal calendar (Fiscal Year > Fiscal Quarter > Fiscal Month > Day, 1 July to 30 June, named for the year it ends in) and the plain calendar (Year > Quarter > Month > Day). Fall runs 16 August to 31 December, Spring 1 January to 15 May and Summer 16 May to 15 August; AY2026-27 is Fall 2026, Spring 2027 and Summer 2027. The PRIOR_* columns hold the key of the same term, quarter, month or day one year earlier and drive the semantic model's prior-year (ParallelPeriod) calculations. Every fact joins on DATE_KEY: enrollment on the term's census day (15 September, 1 February, 15 June), retention cohorts on the cohort's fall census day, grant activity on the month end. Grain: one row per calendar day, 2018-07-01 to 2027-06-30. Lets one question be answered on the right calendar: enrollment and retention on the academic calendar, university finance on the fiscal calendar. 'This year' is ambiguous without choosing one. Also called: calendar, date dimension, academic calendar, fiscal calendar.",
+      "columns": [
+        {
+          "name": "DATE_KEY",
+          "description": "Surrogate key of the day, an 8-digit number (by its width presumably YYYYMMDD; not verified). It is the join target of every fact's DATE_KEY and the key of the Day level, the shared leaf of all three calendar hierarchies. Also called: day key.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_NAME",
+          "description": "The day as text 'YYYY-MM-DD', the display name of the Day level. Example values (not complete): 2018-07-01, 2026-09-15, 2026-10-31.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FULL_DATE",
+          "description": "The calendar day as a DATE, 2018-07-01 to 2027-06-30. Use it for date-range filters. Also called: date, day.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DAY_OF_MONTH",
+          "description": "Day number within the month, 1 to 31. Example values (not complete): 1, 15, 31.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DAY_OF_WEEK_NAME",
+          "description": "Name of the weekday of the day (format not verified in this backfill; not used by the semantic model).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "IS_MONTH_END",
+          "description": "1 on the last day of a calendar month, else 0. Grant activity rows are dated on month ends, so this flag picks out the days that carry grant data. The model exposes it as Month End Flag. Values: 1 = Last day of the month; 0 = Any other day.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_KEY",
+          "description": "Key of the calendar month (6 digits, sorts chronologically); the Month level key of the Calendar hierarchy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_NAME",
+          "description": "Calendar month as 'YYYY-MM', the Month level name. Example values (not complete): 2018-07, 2026-10.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "MONTH_OF_YEAR",
+          "description": "Calendar month number, 1 = January to 12 = December. Example values (not complete): 1, 7, 12.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_KEY",
+          "description": "Key of the calendar quarter (5 digits, sorts chronologically); the Quarter level key of the Calendar hierarchy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_NAME",
+          "description": "Calendar quarter as 'YYYY Qn'. Example values (not complete): 2018 Q3, 2026 Q4.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "QUARTER_OF_YEAR",
+          "description": "Calendar quarter number, 1 to 4. Example values (not complete): 1, 4.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "YEAR_KEY",
+          "description": "Calendar year as a number, e.g. 2026; key of the Year level. Example values (not complete): 2018, 2026.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "YEAR_NAME",
+          "description": "Calendar year as text, e.g. '2026'. Not the reporting year for enrollment: by calendar year the first census is Spring, not the fall census of record. Example values (not complete): 2018, 2026.",
+          "terms": [
+            "Census of Record"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR_KEY",
+          "description": "Fiscal year as a number, named for the calendar year it ends in (FY2027 = 2026-07-01 to 2027-06-30); key of the Fiscal Year level. Example values (not complete): 2019, 2027.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_YEAR_NAME",
+          "description": "Fiscal year label 'FYyyyy', 1 July to 30 June, named for the year it ends in. FY2026 = 2025-07-01 to 2026-06-30. Example values (not complete): FY2019, FY2026, FY2027.",
+          "terms": [
+            "Fiscal Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_KEY",
+          "description": "Key of the fiscal quarter (5 digits, sorts chronologically).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_NAME",
+          "description": "Fiscal quarter as 'FYyyyy Qn'; Q1 is July to September, so FY2027 Q2 is October to December 2026. Example values (not complete): FY2019 Q1, FY2027 Q2.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_QUARTER_OF_YEAR",
+          "description": "Quarter within the fiscal year, 1 = July-September to 4 = April-June. Example values (not complete): 1, 4.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_KEY",
+          "description": "Key of the fiscal month (6 digits, sorts chronologically).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_NAME",
+          "description": "Fiscal month as 'FYyyyy Mnn (Mon yyyy)', e.g. 'FY2027 M04 (Oct 2026)'; M01 is July. Example values (not complete): FY2019 M01 (Jul 2018), FY2027 M04 (Oct 2026).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FISCAL_MONTH_OF_YEAR",
+          "description": "Month within the fiscal year, 1 = July to 12 = June. Example values (not complete): 1, 12.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "ACADEMIC_YEAR_KEY",
+          "description": "Academic year as a number (4 digits); key of the Academic Year level. An academic year runs Fall through Summer.",
+          "terms": [
+            "Academic Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "ACADEMIC_YEAR_NAME",
+          "description": "Academic year label 'AYyyyy-yy', Fall through Summer: AY2026-27 is Fall 2026, Spring 2027 and Summer 2027. Its headcount is the fall census. Days 2018-07-01 to 2018-08-15 fall in AY2017-18. Example values (not complete): AY2017-18, AY2025-26, AY2026-27.",
+          "terms": [
+            "Academic Year"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TERM_KEY",
+          "description": "Key of the academic term (6 digits, sorts chronologically); key of the Term level. FACT_ENROLLMENT_CENSUS.TERM_KEY carries the same key.",
+          "terms": [
+            "Term"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TERM_NAME",
+          "description": "Academic term as 'Fall yyyy', 'Spring yyyy' or 'Summer yyyy'. Every day belongs to one term. Enrollment is a census per term; the fall term is the census of record. Example values (not complete): Summer 2018, Fall 2025, Spring 2026, Fall 2026.",
+          "terms": [
+            "Term"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TERM_OF_YEAR",
+          "description": "Order of the term within a calendar year: 1 = Spring, 2 = Summer, 3 = Fall. Values: 1 = Spring; 2 = Summer; 3 = Fall.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TERM_TYPE",
+          "description": "Fall, Spring or Summer. Fall is the census of record: a year's headcount is its fall census. Values: Fall = 16 Aug to 31 Dec; census 15 Sep; the census of record; Spring = 1 Jan to 15 May; census 1 Feb; Summer = 16 May to 15 Aug; census 15 Jun.",
+          "terms": [
+            "Term",
+            "Census of Record"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_QUARTER_KEY",
+          "description": "QUARTER_KEY of the same calendar quarter one year earlier; drives prior-year comparisons at Quarter.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_MONTH_KEY",
+          "description": "MONTH_KEY of the same calendar month one year earlier.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_DATE_KEY",
+          "description": "DATE_KEY of the same day one year earlier. Not used by the model (facts are term- or month-grain).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_FISCAL_YEAR_QUARTER_KEY",
+          "description": "FISCAL_QUARTER_KEY of the same fiscal quarter one fiscal year earlier.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_FISCAL_YEAR_MONTH_KEY",
+          "description": "FISCAL_MONTH_KEY of the same fiscal month one fiscal year earlier; drives Grant Expenditures Prior Fiscal Year by month.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PRIOR_YEAR_TERM_KEY",
+          "description": "TERM_KEY of the same term one academic year earlier (Fall 2026 -> Fall 2025); drives Census Headcount Prior Year and the fall-over-fall growth metrics.",
+          "terms": [
+            "Term"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_CAMPUS",
+      "description": "The university's three campuses: the residential flagship main campus, an urban commuter campus downtown and a regional campus. Three rows; enrollment and retention cohorts join on CAMPUS_KEY, grant activity does not carry a campus. Grain: one row per campus. Splits headcount and retention by campus, the standard 'by campus' table in BI tools. Also called: campus, site, location.",
+      "columns": [
+        {
+          "name": "CAMPUS_KEY",
+          "description": "Surrogate key of the campus; joined from FACT_ENROLLMENT_CENSUS.CAMPUS_KEY and FACT_RETENTION_COHORT.CAMPUS_KEY. Key of the Campus level (sorted by this key).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CAMPUS_CODE",
+          "description": "Short code of the campus (the model's Campus Code attribute). Values: MAIN = Main (residential flagship) campus; DT = Downtown (urban commuter) campus; NS = Northshore (regional) campus.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CAMPUS_NAME",
+          "description": "Campus name, the display name of the Campus level. Fall 2026 census: main campus 26,318, downtown 8,982, Northshore 3,476. Values: Harborview Main Campus = Residential flagship (code MAIN); Harbor Downtown Campus = Urban commuter campus (code DT); Northshore Campus = Regional campus (code NS).",
+          "terms": [
+            "Campus"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CAMPUS_TYPE",
+          "description": "Kind of campus (the model's Campus Type attribute). Values: Residential flagship = Main campus; Urban commuter = Downtown campus; Regional = Northshore campus.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_PROGRAM",
+      "description": "Degree programs (57 per the repo documentation) in eight colleges and schools, forming the College > Program hierarchy. DEGREE_LEVEL marks each program Undergraduate or Graduate. Enrollment joins at Program on PROGRAM_KEY; the retention and grant facts carry only the college name and join at the College level. Grain: one row per degree program. Answers which colleges and programs are growing or shrinking, and where research money goes by college. Also called: program, programme, major, degree, college, school.",
+      "columns": [
+        {
+          "name": "PROGRAM_KEY",
+          "description": "Surrogate key of the program; joined from FACT_ENROLLMENT_CENSUS.PROGRAM_KEY. Key of the Program level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PROGRAM_CODE",
+          "description": "Program code: the two-letter college code plus a number, e.g. 'AS101'. Sort order of the Program level. Example values (not complete): AS101, AS105, CS101.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PROGRAM_NAME",
+          "description": "Degree program name, the display name of the Program level. Fall 2026 fastest growers: Health Information Management +15.5%, MS Computer Science +12.6%, Data Science +11.1%. Example values (not complete): Biology, Psychology, Data Science, MS Computer Science, Health Information Management.",
+          "terms": [
+            "Program"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_NAME",
+          "description": "College or school that owns the program; the College level (keyed and sorted by this name). The retention and grant facts join here by name. Values: College of Arts & Sciences = College code AS; School of Business = College code BU; School of Computing & Data Science = College code CS; College of Education = College code ED; College of Engineering = College code EN; College of Fine Arts = College code FA; School of Nursing & Health Sciences = College code NH; School of Public Policy = College code PP.",
+          "terms": [
+            "College"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_CODE",
+          "description": "Two-letter code of the college; also the prefix of PROGRAM_CODE. Values: AS = College of Arts & Sciences; BU = School of Business; CS = School of Computing & Data Science; ED = College of Education; EN = College of Engineering; FA = College of Fine Arts; NH = School of Nursing & Health Sciences; PP = School of Public Policy.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DEGREE_LEVEL",
+          "description": "Whether the program is undergraduate or graduate. Same values as DIM_CLASSIFICATION.STUDENT_LEVEL but a property of the program, not the student. Values: Undergraduate = Bachelor's program; Graduate = Master's or doctoral program.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_CLASSIFICATION",
+      "description": "Six class standings under two student levels: Undergraduate (Freshman, Sophomore, Junior, Senior) and Graduate (Master's, Doctoral). Enrollment joins on CLASSIFICATION_KEY; the other facts do not carry it. Grain: one row per class standing. Splits headcount and FTE into undergraduate and graduate, which also sets the FTE divisor (15 or 12 credit hours). Also called: student level, class standing, classification.",
+      "columns": [
+        {
+          "name": "CLASSIFICATION_KEY",
+          "description": "Surrogate key of the class standing; joined from FACT_ENROLLMENT_CENSUS.CLASSIFICATION_KEY. Key and sort of the Classification level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "STUDENT_LEVEL",
+          "description": "Undergraduate or Graduate, the top level of the Student Level hierarchy. Fall 2026: 32,602 undergraduates and 6,174 graduates. Values: Undergraduate = Freshman to Senior; FTE = credit hours / 15; Graduate = Master's and Doctoral; FTE = credit hours / 12.",
+          "terms": [
+            "Student Level"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CLASSIFICATION",
+          "description": "Class standing of the student. Values: Freshman = Undergraduate, first year; Sophomore = Undergraduate, second year; Junior = Undergraduate, third year; Senior = Undergraduate, fourth year+; Master's = Graduate, master's; Doctoral = Graduate, doctoral.",
+          "terms": [
+            "Student Level"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_RESIDENCY",
+      "description": "Tuition residency status: In-State, Out-of-State or International. It drives the tuition rate and joins to enrollment and retention cohorts on RESIDENCY_KEY. Grain: one row per tuition residency status. Tracks international enrollment and its tuition effect; splits graduation rates. Also called: residency, tuition status, domicile.",
+      "columns": [
+        {
+          "name": "RESIDENCY_KEY",
+          "description": "Surrogate key of the residency status; joined from FACT_ENROLLMENT_CENSUS.RESIDENCY_KEY and FACT_RETENTION_COHORT.RESIDENCY_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "RESIDENCY",
+          "description": "Tuition residency status. Fall 2026 tuition per credit hour: In-State $496.34, Out-of-State $1,324.04, International $1,464.96. Values: In-State = State resident rate; Out-of-State = Domestic non-resident rate; International = International student rate.",
+          "terms": [
+            "Residency"
+          ],
+          "pii": "indirect",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_AWARD",
+      "description": "Sponsored research awards (120 per the repo documentation) with sponsor, holding college, start and end dates, total award amount and the negotiated indirect cost rate. It is in the warehouse but NOT in the semantic model: the model reads award and sponsor attributes from DIM_AWARD_PERIOD, which carries them flattened per budget period. Grain: one row per sponsored award. Award-level reference data (lifetime amount, indirect cost rate) that the period-level table does not carry. Also called: award, grant, sponsored project.",
+      "columns": [
+        {
+          "name": "AWARD_KEY",
+          "description": "Surrogate key of the award; joined from DIM_AWARD_PERIOD.AWARD_KEY and FACT_GRANT_ACTIVITY.AWARD_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_NUMBER",
+          "description": "University award number 'HSU-nnnn', unique per award. Example values (not complete): HSU-1001, HSU-1042.",
+          "terms": [
+            "Sponsored Award"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_TITLE",
+          "description": "Title of the funded project (fictional). Example values (not complete): Autonomous Systems Study, Coastal Resilience Initiative.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "SPONSOR_KEY",
+          "description": "Key of the sponsor. There is no sponsor table; use SPONSOR_NAME.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "SPONSOR_TYPE",
+          "description": "Kind of sponsor funding the award. Values: Federal = Federal agency sponsor; about 90% of FY2026 spend; State = State agency sponsor; Foundation = Private foundation sponsor; Industry = Company sponsor.",
+          "terms": [
+            "Sponsor Type"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "SPONSOR_NAME",
+          "description": "Sponsoring agency, foundation or company (fictional). The eleven example values are the sponsors with grant spend, as returned by the AtScale model on demo2 on 2026-11-26; sponsors with no activity rows may exist, so the list is not complete. Example values (not complete): Federal Science Agency, Federal Health Agency, Federal Energy Agency, Federal Defense Research Agency, Federal Education Agency, State Higher Education Agency, State Health Department, Harbor Community Foundation, National Science Foundation Trust, Industry Partner A, Industry Partner B.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_NAME",
+          "description": "College holding the award; same values as DIM_PROGRAM.COLLEGE_NAME. Values: College of Arts & Sciences = College code AS; School of Business = College code BU; School of Computing & Data Science = College code CS; College of Education = College code ED; College of Engineering = College code EN; College of Fine Arts = College code FA; School of Nursing & Health Sciences = College code NH; School of Public Policy = College code PP.",
+          "terms": [
+            "College"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_START_DATE",
+          "description": "First day of the award. Budget periods run in twelve-month years from this date.",
+          "terms": [
+            "Award Period"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_END_DATE",
+          "description": "Last day of the award (end of its final budget period).",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TOTAL_AWARD_AMOUNT",
+          "description": "Lifetime amount of the award across all its budget periods, in USD. Sum across awards is valid; never add it to grant fact rows (it is per award, not per month). Aggregation: sum (additive). Unit: USD.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "confidential"
+        },
+        {
+          "name": "INDIRECT_COST_RATE",
+          "description": "Negotiated facilities-and-administrative rate of the award as a fraction (NUMBER(5,3), e.g. 0.550). Never sum it; compare with the realised rate SUM(INDIRECT_COST) / SUM(DIRECT_COST). Aggregation: none (non-additive).",
+          "terms": [
+            "Indirect Cost Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "DIM_AWARD_PERIOD",
+      "description": "One row per twelve-month budget period of a sponsored award (432 per the repo documentation), flattened with its award and sponsor so it forms the Sponsor Type > Sponsor > Award > Award Period hierarchy. Periods run from the award's own start date on the sponsor's calendar, not the university's fiscal year: award HSU-1042 Year 2 is 2025-09-01 to 2026-08-31, which overlaps FY2026 and FY2027. Periods can lie in the future (up to 2028). Grain: one row per award budget period (award year). Answers 'how much of this award year's budget is spent' on the sponsor's calendar, which a fiscal-year query cannot. Also called: award period, budget period, award year, grant year.",
+      "columns": [
+        {
+          "name": "AWARD_PERIOD_KEY",
+          "description": "Surrogate key of the budget period; joined from FACT_GRANT_ACTIVITY.AWARD_PERIOD_KEY. Key of the Award Period level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_PERIOD_NAME",
+          "description": "Display name 'HSU-nnnn Year n (start to end)', the Award Period level name. Example values (not complete): HSU-1042 Year 2 (2025-09-01 to 2026-08-31), HSU-1001 Year 1 (2026-01-01 to 2026-12-31).",
+          "terms": [
+            "Award Period"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_KEY",
+          "description": "Key of the award this period belongs to; joins to DIM_AWARD.AWARD_KEY. Key of the Award level.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_NUMBER",
+          "description": "Award number 'HSU-nnnn'; sort order of the Award level and the usual filter for one award. Example values (not complete): HSU-1001, HSU-1042.",
+          "terms": [
+            "Sponsored Award"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_TITLE",
+          "description": "Title of the award (fictional). Example values (not complete): Autonomous Systems Study, Battery Materials Study.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "SPONSOR_TYPE",
+          "description": "Kind of sponsor; top level of the Award hierarchy. Values: Federal = Federal agency sponsor; about 90% of FY2026 spend; State = State agency sponsor; Foundation = Private foundation sponsor; Industry = Company sponsor.",
+          "terms": [
+            "Sponsor Type"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "SPONSOR_NAME",
+          "description": "Sponsoring agency, foundation or company (fictional); the Sponsor level. The eleven example values are the sponsors with grant spend, as returned by the AtScale model on demo2 on 2026-11-26; sponsors with no activity rows may exist, so the list is not complete. Example values (not complete): Federal Science Agency, Federal Health Agency, Federal Energy Agency, Federal Defense Research Agency, Federal Education Agency, State Higher Education Agency, State Health Department, Harbor Community Foundation, National Science Foundation Trust, Industry Partner A, Industry Partner B.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_NAME",
+          "description": "College holding the award (the model's Award College attribute); same values as the Program Dimension's College. Values: College of Arts & Sciences = College code AS; School of Business = College code BU; School of Computing & Data Science = College code CS; College of Education = College code ED; College of Engineering = College code EN; College of Fine Arts = College code FA; School of Nursing & Health Sciences = College code NH; School of Public Policy = College code PP.",
+          "terms": [
+            "College"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PERIOD_NUMBER",
+          "description": "Budget year of the award: 1, 2, 3 ... Example values (not complete): 1, 2, 3, 4, 5.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PERIOD_START_DATE",
+          "description": "First day of the budget period.",
+          "terms": [
+            "Award Period"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PERIOD_END_DATE",
+          "description": "Last day of the budget period.",
+          "terms": [
+            "Award Period"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PERIOD_BUDGET",
+          "description": "Budget of the period in USD (HSU-1042 Year 2: $1,400,000). Sum across periods is valid. The fact carries the same amount as AWARD_PERIOD_BUDGET (once) and PERIOD_BUDGET_ALLOTMENT (spread monthly). Aggregation: sum (additive). Unit: USD.",
+          "terms": [
+            "Award Period Budget"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        }
+      ]
+    },
+    {
+      "name": "FACT_ENROLLMENT_CENSUS",
+      "description": "Census-day enrollment for every term from Fall 2022 to Fall 2026 (12,636 rows per the repo documentation), by campus, program, classification and residency. HEADCOUNT and FTE are SNAPSHOTS on the census day and must never be summed across terms: the year's headcount is the fall census. CREDIT_HOURS and TUITION_REVENUE are additive across terms. DATE_KEY is the term's census day (15 Sep, 1 Feb, 15 Jun). Grain: one row per term census x campus x program x classification x residency. The governed source of headcount, FTE, credit hours and tuition: 'how many students do we have', by campus, college, program, level and residency. Also called: enrollment, census, headcount, registrations.",
+      "columns": [
+        {
+          "name": "ENROLLMENT_KEY",
+          "description": "Surrogate key of the census row.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Census day of the term the row counts; joins to DIM_DATE.DATE_KEY, which places it in a term, academic year, fiscal year and calendar year. This is the trigger of the headcount/FTE snapshot logic.",
+          "terms": [
+            "Census Day"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TERM_KEY",
+          "description": "Key of the term counted, the same value as DIM_DATE.TERM_KEY on the census day. The model does not use it (it joins through DATE_KEY); filter on DIM_DATE.TERM_NAME via DATE_KEY instead.",
+          "terms": [
+            "Term"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CAMPUS_KEY",
+          "description": "Campus of the students; joins to DIM_CAMPUS.CAMPUS_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PROGRAM_KEY",
+          "description": "Program of the students; joins to DIM_PROGRAM.PROGRAM_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CLASSIFICATION_KEY",
+          "description": "Class standing of the students; joins to DIM_CLASSIFICATION.CLASSIFICATION_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "RESIDENCY_KEY",
+          "description": "Tuition residency of the students; joins to DIM_RESIDENCY.RESIDENCY_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "HEADCOUNT",
+          "description": "Students enrolled on the term's census day in this segment. A snapshot: sum it across campuses, programs, classifications and residencies within ONE term, never across terms. Fall 2026 total: 38,776. Aggregation: sum (semi-additive). Unit: students.",
+          "terms": [
+            "Census Headcount",
+            "Census Day"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CREDIT_HOURS",
+          "description": "Student credit hours enrolled on the census day in this segment. Additive across terms and segments. Fall 2026: 516,929.5. Aggregation: sum (additive). Unit: credit hours.",
+          "terms": [
+            "Credit Hour"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FTE",
+          "description": "Full-time-equivalent students: credit hours / 15 for undergraduates or / 12 for graduates, stored per row rounded to 0.1. A snapshot like HEADCOUNT: one term at a time. Fall 2026: 35,379.8. Aggregation: sum (semi-additive). Unit: FTE. Derivation: CREDIT_HOURS / 15 (Undergraduate) or / 12 (Graduate), per row, rounded to one decimal.",
+          "terms": [
+            "FTE"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "TUITION_REVENUE",
+          "description": "Tuition charged for the census enrollment: credit hours x the residency tuition rate, in USD. Additive across terms. Fall 2026: $392,884,569.15. Aggregation: sum (additive). Unit: USD. Derivation: CREDIT_HOURS x the per-credit-hour rate for the row's residency.",
+          "terms": [
+            "Tuition Revenue"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        }
+      ]
+    },
+    {
+      "name": "FACT_RETENTION_COHORT",
+      "description": "Entering fall cohorts Fall 2018 to Fall 2025 (501 rows per the repo documentation) by campus, college and residency, with the first-time full-time (FTFT) cohort size, all new first-years, those retained to the second fall and those graduating within four and six years. Graduation counts are only populated for cohorts old enough to observe them (Fall 2022 and earlier for four years, Fall 2020 and earlier for six), and COHORT_*_OBSERVABLE carries the matching denominator (zero otherwise). DATE_KEY is the cohort's fall census day; the table carries the college name, not a program. Grain: one row per entering fall cohort x campus x college x residency. Governed retention and graduation rates on the IPEDS definition: retained or graduated divided by the FTFT cohort, never by all new first-years. Also called: cohort, retention, graduation, persistence.",
+      "columns": [
+        {
+          "name": "COHORT_KEY",
+          "description": "Surrogate key of the cohort row.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Fall census day of the entering cohort (e.g. 2025-09-15 for the Fall 2025 cohort); joins to DIM_DATE.DATE_KEY, so the Term level names the cohort.",
+          "terms": [
+            "FTFT Cohort"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COHORT_TERM_KEY",
+          "description": "TERM_KEY of the entering fall term. Not used by the model; filter the cohort through DATE_KEY and DIM_DATE.TERM_NAME.",
+          "terms": [
+            "Term"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "CAMPUS_KEY",
+          "description": "Campus of the cohort; joins to DIM_CAMPUS.CAMPUS_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_NAME",
+          "description": "College of the cohort members, by name. The model joins it to the College level of the Program Dimension; it is not unique in DIM_PROGRAM, so in SQL group by this column directly instead of joining. Values: College of Arts & Sciences = College code AS; School of Business = College code BU; School of Computing & Data Science = College code CS; College of Education = College code ED; College of Engineering = College code EN; College of Fine Arts = College code FA; School of Nursing & Health Sciences = College code NH; School of Public Policy = College code PP.",
+          "terms": [
+            "College"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "RESIDENCY_KEY",
+          "description": "Residency of the cohort; joins to DIM_RESIDENCY.RESIDENCY_KEY.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "FTFT_COHORT_SIZE",
+          "description": "First-time, full-time, degree-seeking students entering in the fall: the IPEDS cohort and the only valid denominator for retention and graduation rates. Fall 2025: 7,960. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "FTFT Cohort"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "ALL_NEW_FIRST_YEARS",
+          "description": "Every new first-year student, adding part-time, non-degree and late admits to the FTFT cohort. Context only: it is the WRONG retention denominator (Fall 2025: 9,699, which turns 86.7% into 71.2%). Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "All New First-Year Students"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "RETAINED_SECOND_FALL",
+          "description": "FTFT cohort members enrolled on the census day of the following fall. Fall 2025 cohort: 6,902. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "Fall-to-Fall Retention Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "GRADUATED_4YR",
+          "description": "FTFT cohort members who graduated within four years; populated only for cohorts Fall 2022 and earlier, 0 for younger cohorts. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "Graduation Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COHORT_4YR_OBSERVABLE",
+          "description": "FTFT cohort size for cohorts old enough to observe a four-year graduation (Fall 2022 and earlier), 0 otherwise: the denominator of the four-year rate. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "Observable Cohort"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "GRADUATED_6YR",
+          "description": "FTFT cohort members who graduated within six years; populated only for cohorts Fall 2020 and earlier. Fall 2020 cohort: 4,459. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "Graduation Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COHORT_6YR_OBSERVABLE",
+          "description": "FTFT cohort size for cohorts old enough to observe a six-year graduation (Fall 2020 and earlier), 0 otherwise: the denominator of the six-year rate. Fall 2020 cohort: 7,048. Aggregation: sum (additive). Unit: students.",
+          "terms": [
+            "Observable Cohort"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        }
+      ]
+    },
+    {
+      "name": "FACT_GRANT_ACTIVITY",
+      "description": "Monthly sponsored-research spending by award budget period from July 2022 to October 2026 (3,281 rows per the repo documentation). DIRECT_COST and INDIRECT_COST are spent in the month. PERIOD_BUDGET_ALLOTMENT spreads the period budget evenly over its twelve months, so its sum through a month is the budget elapsed; AWARD_PERIOD_BUDGET carries the full period budget on the period's first month row only, so its sum over a whole period is the budget. DATE_KEY is the month end. Grain: one row per month end x award budget period. Grant spend on both calendars: by fiscal year for university finance and by award period for the sponsor's view of burn. Also called: grant spending, sponsored research, research expenditures.",
+      "columns": [
+        {
+          "name": "GRANT_ACTIVITY_KEY",
+          "description": "Surrogate key of the monthly row.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "DATE_KEY",
+          "description": "Month-end day of the activity; joins to DIM_DATE.DATE_KEY for fiscal, academic and calendar rollups.",
+          "terms": [],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_PERIOD_KEY",
+          "description": "Budget period charged; joins to DIM_AWARD_PERIOD.AWARD_PERIOD_KEY (the Award Period level).",
+          "terms": [
+            "Award Period"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "AWARD_KEY",
+          "description": "Award charged; joins to DIM_AWARD.AWARD_KEY. Not used by the model (it reaches the award through AWARD_PERIOD_KEY).",
+          "terms": [
+            "Sponsored Award"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "COLLEGE_NAME",
+          "description": "College holding the award, by name. The model joins it to the College level of the Program Dimension; in SQL group by it directly. FY2026: College of Engineering $15.5M leads. Values: College of Arts & Sciences = College code AS; School of Business = College code BU; School of Computing & Data Science = College code CS; College of Education = College code ED; College of Engineering = College code EN; College of Fine Arts = College code FA; School of Nursing & Health Sciences = College code NH; School of Public Policy = College code PP.",
+          "terms": [
+            "College"
+          ],
+          "pii": "none",
+          "sensitivity": "internal"
+        },
+        {
+          "name": "PERIOD_BUDGET_ALLOTMENT",
+          "description": "One twelfth of the period budget on every month of the period, in USD; summed through a month it is the budget elapsed so far, the denominator of burn rate. Aggregation: sum (additive). Unit: USD.",
+          "terms": [
+            "Budget Allotted",
+            "Burn Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        },
+        {
+          "name": "AWARD_PERIOD_BUDGET",
+          "description": "The full period budget in USD, on the period's first month row only (0 elsewhere), so a sum over any grouping that contains the whole period is the period budget. HSU-1042 Year 2: $1,400,000. Aggregation: sum (additive). Unit: USD.",
+          "terms": [
+            "Award Period Budget"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        },
+        {
+          "name": "DIRECT_COST",
+          "description": "Direct costs charged to the award in the month, USD. Aggregation: sum (additive). Unit: USD.",
+          "terms": [
+            "Grant Expenditures"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        },
+        {
+          "name": "INDIRECT_COST",
+          "description": "Facilities and administrative (indirect) costs recovered in the month, USD. Aggregation: sum (additive). Unit: USD.",
+          "terms": [
+            "Grant Expenditures",
+            "Indirect Cost Rate"
+          ],
+          "pii": "none",
+          "sensitivity": "confidential"
+        }
+      ]
+    }
+  ]
+}

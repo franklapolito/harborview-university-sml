@@ -1,0 +1,2489 @@
+# dbt sources for harborview_university, rendered from metadata/catalog.yaml.
+# Copy into a dbt project's models/ directory. Requires dbt >= 1.8 (data_tests).
+# Metrics, glossary and NLQs are not dbt source properties: see catalog.yaml / OSI.
+version: 2
+sources:
+- name: harborview_university
+  description: 'Synthetic data for a fictional three-campus public flagship university: census-day enrollment
+    by term, campus, program, class standing and residency (Fall 2022 to Fall 2026), entering fall cohorts
+    with retention and four- and six-year graduation outcomes (Fall 2018 to Fall 2025), and monthly sponsored-research
+    spending by award budget period (July 2022 to October 2026). Three facts sit on a date dimension that
+    carries academic, fiscal and calendar hierarchies, plus campus, program, classification, residency
+    and award dimensions. It answers how many students the university has and how that is changing, what
+    its retention and graduation rates are on the IPEDS definition, and how much sponsored research it
+    spends by fiscal year and by award period. The data already lives in Snowflake (HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY)
+    behind an AtScale SML model; this catalog was backfilled from that model and its documentation, without
+    access to the data.'
+  database: HARBORVIEW_UNIVERSITY_DEMO
+  schema: UNIVERSITY
+  meta:
+    title: University Enrollment, Retention and Sponsored Research
+    domain: Higher Education
+    warehouse: snowflake
+    currency: USD
+    window:
+      start: '2018-07-01'
+      end: '2026-10-31'
+      grain: term
+      current_period: '2026-10-31'
+    synthetic: true
+    agent_context:
+      current_period: '2026-10-31'
+      default_time_column: DIM_DATE.FULL_DATE
+      instructions:
+      - 'Resolve ''now'', ''this fall'', ''this year'' and ''latest'' against data as of 2026-10-31: the
+        latest census is Fall 2026 (2026-09-15), the latest cohort Fall 2025, the latest grant month October
+        2026 (FY2027 month 4).'
+      - Join every fact to DIM_DATE on DATE_KEY and filter terms by DIM_DATE.TERM_NAME (e.g. 'Fall 2026');
+        never join FACT_ENROLLMENT_CENSUS.TERM_KEY or FACT_RETENTION_COHORT.COHORT_TERM_KEY to DIM_DATE.TERM_KEY.
+      - 'Census headcount and FTE are snapshots: sum HEADCOUNT and FTE within exactly one term. For a
+        year, answer with the fall census (academic year AY2026-27 = Fall 2026 = 38,776).'
+      - Use the academic calendar for enrollment and retention, the fiscal calendar (1 July to 30 June,
+        named for the year it ends in) for finance, and award periods for sponsor questions about a budget
+        year.
+      - Compute retention as SUM(RETAINED_SECOND_FALL) / SUM(FTFT_COHORT_SIZE); never divide by ALL_NEW_FIRST_YEARS.
+      - Compute graduation rates as SUM(GRADUATED_nYR) / SUM(COHORT_nYR_OBSERVABLE), never over FTFT_COHORT_SIZE.
+      - Compute every rate as a ratio of sums at the grouping asked for, never an average of row or segment
+        rates.
+      - Grant Expenditures = DIRECT_COST + INDIRECT_COST. Award Period Budget Spent = expenditures / SUM(AWARD_PERIOD_BUDGET)
+        over the award period's rows; filter by DIM_AWARD_PERIOD, not by a date range.
+      - Group retention and grant facts by their own COLLEGE_NAME column; joining it to DIM_PROGRAM fans
+        out.
+      - Retention, graduation and grant metrics have no program; grants have no campus or residency; classification
+        exists only on enrollment. Say so instead of returning a repeated or empty number.
+      - In the AtScale model always include a Term, Academic Year or Fiscal Year with Census Headcount
+        or Census FTE; with no time level the engine sums every census.
+      pitfalls:
+      - Summing HEADCOUNT for 2026 adds the Spring, Summer and Fall censuses and answers 85,687. Filter
+        to the Fall 2026 census, 38,776.
+      - 'Grouping headcount by calendar YEAR_NAME takes the first term of the calendar year, Spring (2026:
+        35,532), not the census of record. Use the academic year or the fall term.'
+      - Dividing retained students by ALL_NEW_FIRST_YEARS gives 71.2% for the Fall 2025 cohort. The IPEDS
+        denominator is FTFT_COHORT_SIZE, giving 86.7%.
+      - Dividing graduates by FTFT_COHORT_SIZE across all cohorts counts cohorts too young to graduate.
+        Use COHORT_6YR_OBSERVABLE or COHORT_4YR_OBSERVABLE as the denominator.
+      - 'Answering an award-year question with a fiscal-year filter uses the wrong window (HSU-1042 in
+        FY2026: $1,136,573.33). Filter on DIM_AWARD_PERIOD for the period: Year 2 spent $1,091,999.98
+        of $1,400,000.'
+      - Joining FACT_RETENTION_COHORT or FACT_GRANT_ACTIVITY to DIM_PROGRAM on COLLEGE_NAME repeats each
+        row once per program of the college. Group by the fact's COLLEGE_NAME, or join to a DISTINCT list
+        of colleges.
+      - Joining a fact's TERM_KEY to DIM_DATE.TERM_KEY matches every day of the term and multiplies sums
+        by about a hundred. Join on DATE_KEY.
+      - Summing AWARD_PERIOD_BUDGET over a date window counts a period's full budget only if its first
+        month falls inside. Use it by award period, and use PERIOD_BUDGET_ALLOTMENT for budget elapsed
+        to date.
+    metadata_source: metadata/catalog.yaml
+  tables:
+  - name: DIM_DATE
+    description: 'Shared date dimension with one row per day from 2018-07-01 to 2027-06-30 (3,287 days
+      per the repo documentation), carrying three calendars side by side: the academic calendar (Academic
+      Year > Term > Day), the fiscal calendar (Fiscal Year > Fiscal Quarter > Fiscal Month > Day, 1 July
+      to 30 June, named for the year it ends in) and the plain calendar (Year > Quarter > Month > Day).
+      Fall runs 16 August to 31 December, Spring 1 January to 15 May and Summer 16 May to 15 August; AY2026-27
+      is Fall 2026, Spring 2027 and Summer 2027. The PRIOR_* columns hold the key of the same term, quarter,
+      month or day one year earlier and drive the semantic model''s prior-year (ParallelPeriod) calculations.
+      Every fact joins on DATE_KEY: enrollment on the term''s census day (15 September, 1 February, 15
+      June), retention cohorts on the cohort''s fall census day, grant activity on the month end.'
+    meta:
+      label: Date (three calendars)
+      role: dimension
+      scd_type: 0
+      grain: one row per calendar day, 2018-07-01 to 2027-06-30
+      business_purpose: 'Lets one question be answered on the right calendar: enrollment and retention
+        on the academic calendar, university finance on the fiscal calendar. ''This year'' is ambiguous
+        without choosing one.'
+      synonyms:
+      - calendar
+      - date dimension
+      - academic calendar
+      - fiscal calendar
+      primary_key:
+      - DATE_KEY
+      row_count: 3287
+      time_column: FULL_DATE
+      refresh_cadence: static (conformed calendar generated once)
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_DATE (no CSV in this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: 'Generated calendar table: one row per day with academic, fiscal and calendar attributes
+          and prior-year keys.'
+      known_limitations:
+      - Row count is from use_case.md and was not re-checked in this backfill.
+      - The day before 2018-07-01 is not in the table, so PRIOR_* keys on the first year's rows point
+        at dates outside it.
+      example_questions:
+      - How many students did we have in AY2026-27?
+      - Grant spend by fiscal quarter in FY2026
+      tags:
+      - dimension
+      - calendar
+      - role-free
+    columns:
+    - name: DATE_KEY
+      description: Surrogate key of the day, an 8-digit number (by its width presumably YYYYMMDD; not
+        verified). It is the join target of every fact's DATE_KEY and the key of the Day level, the shared
+        leaf of all three calendar hierarchies.
+      data_type: NUMBER(8,0)
+      meta:
+        label: Date Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - day key
+        hierarchy:
+          name: Academic Calendar
+          level: Day
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_NAME
+      description: The day as text 'YYYY-MM-DD', the display name of the Day level.
+      data_type: VARCHAR(10)
+      meta:
+        label: Date Name
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - '2018-07-01'
+        - '2026-09-15'
+        - '2026-10-31'
+      data_tests:
+      - not_null
+    - name: FULL_DATE
+      description: The calendar day as a DATE, 2018-07-01 to 2027-06-30. Use it for date-range filters.
+      data_type: DATE
+      meta:
+        label: Full Date
+        logical_type: date
+        semantic_role: time
+        classification:
+          pii: none
+          sensitivity: internal
+        synonyms:
+        - date
+        - day
+        range:
+          min: '2018-07-01'
+          max: '2027-06-30'
+      data_tests:
+      - not_null
+    - name: DAY_OF_MONTH
+      description: Day number within the month, 1 to 31.
+      data_type: NUMBER(2,0)
+      meta:
+        label: Day of Month
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 31
+        example_values:
+        - 1
+        - 15
+        - 31
+      data_tests:
+      - not_null
+    - name: DAY_OF_WEEK_NAME
+      description: Name of the weekday of the day (format not verified in this backfill; not used by the
+        semantic model).
+      data_type: VARCHAR(10)
+      meta:
+        label: Day of Week
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: IS_MONTH_END
+      description: 1 on the last day of a calendar month, else 0. Grant activity rows are dated on month
+        ends, so this flag picks out the days that carry grant data. The model exposes it as Month End
+        Flag.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Month End Flag
+        logical_type: boolean
+        semantic_role: flag
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: 1
+          meaning: Last day of the month
+        - value: 0
+          meaning: Any other day
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - 1
+          - 0
+          quote: false
+    - name: MONTH_KEY
+      description: Key of the calendar month (6 digits, sorts chronologically); the Month level key of
+        the Calendar hierarchy.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Month Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Month
+      data_tests:
+      - not_null
+    - name: MONTH_NAME
+      description: Calendar month as 'YYYY-MM', the Month level name.
+      data_type: VARCHAR(7)
+      meta:
+        label: Month
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Month
+        example_values:
+        - 2018-07
+        - 2026-10
+      data_tests:
+      - not_null
+    - name: MONTH_OF_YEAR
+      description: Calendar month number, 1 = January to 12 = December.
+      data_type: NUMBER(2,0)
+      meta:
+        label: Month of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+        example_values:
+        - 1
+        - 7
+        - 12
+      data_tests:
+      - not_null
+    - name: QUARTER_KEY
+      description: Key of the calendar quarter (5 digits, sorts chronologically); the Quarter level key
+        of the Calendar hierarchy.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Quarter Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Quarter
+      data_tests:
+      - not_null
+    - name: QUARTER_NAME
+      description: Calendar quarter as 'YYYY Qn'.
+      data_type: VARCHAR(8)
+      meta:
+        label: Quarter
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Quarter
+        example_values:
+        - 2018 Q3
+        - 2026 Q4
+      data_tests:
+      - not_null
+    - name: QUARTER_OF_YEAR
+      description: Calendar quarter number, 1 to 4.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Quarter of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 4
+        example_values:
+        - 1
+        - 4
+      data_tests:
+      - not_null
+    - name: YEAR_KEY
+      description: Calendar year as a number, e.g. 2026; key of the Year level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Year Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Calendar
+          level: Year
+        example_values:
+        - 2018
+        - 2026
+      data_tests:
+      - not_null
+    - name: YEAR_NAME
+      description: 'Calendar year as text, e.g. ''2026''. Not the reporting year for enrollment: by calendar
+        year the first census is Spring, not the fall census of record.'
+      data_type: VARCHAR(4)
+      meta:
+        label: Year
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Census of Record
+        hierarchy:
+          name: Calendar
+          level: Year
+        example_values:
+        - '2018'
+        - '2026'
+      data_tests:
+      - not_null
+    - name: FISCAL_YEAR_KEY
+      description: Fiscal year as a number, named for the calendar year it ends in (FY2027 = 2026-07-01
+        to 2027-06-30); key of the Fiscal Year level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Fiscal Year Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Year
+        example_values:
+        - 2019
+        - 2027
+      data_tests:
+      - not_null
+    - name: FISCAL_YEAR_NAME
+      description: Fiscal year label 'FYyyyy', 1 July to 30 June, named for the year it ends in. FY2026
+        = 2025-07-01 to 2026-06-30.
+      data_type: VARCHAR(6)
+      meta:
+        label: Fiscal Year
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fiscal Year
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Year
+        example_values:
+        - FY2019
+        - FY2026
+        - FY2027
+      data_tests:
+      - not_null
+    - name: FISCAL_QUARTER_KEY
+      description: Key of the fiscal quarter (5 digits, sorts chronologically).
+      data_type: NUMBER(5,0)
+      meta:
+        label: Fiscal Quarter Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Quarter
+      data_tests:
+      - not_null
+    - name: FISCAL_QUARTER_NAME
+      description: Fiscal quarter as 'FYyyyy Qn'; Q1 is July to September, so FY2027 Q2 is October to
+        December 2026.
+      data_type: VARCHAR(10)
+      meta:
+        label: Fiscal Quarter
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Quarter
+        example_values:
+        - FY2019 Q1
+        - FY2027 Q2
+      data_tests:
+      - not_null
+    - name: FISCAL_QUARTER_OF_YEAR
+      description: Quarter within the fiscal year, 1 = July-September to 4 = April-June.
+      data_type: NUMBER(1,0)
+      meta:
+        label: Fiscal Quarter of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 4
+        example_values:
+        - 1
+        - 4
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_KEY
+      description: Key of the fiscal month (6 digits, sorts chronologically).
+      data_type: NUMBER(6,0)
+      meta:
+        label: Fiscal Month Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Month
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_NAME
+      description: Fiscal month as 'FYyyyy Mnn (Mon yyyy)', e.g. 'FY2027 M04 (Oct 2026)'; M01 is July.
+      data_type: VARCHAR(24)
+      meta:
+        label: Fiscal Month
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Fiscal Calendar
+          level: Fiscal Month
+        example_values:
+        - FY2019 M01 (Jul 2018)
+        - FY2027 M04 (Oct 2026)
+      data_tests:
+      - not_null
+    - name: FISCAL_MONTH_OF_YEAR
+      description: Month within the fiscal year, 1 = July to 12 = June.
+      data_type: NUMBER(2,0)
+      meta:
+        label: Fiscal Month of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        range:
+          min: 1
+          max: 12
+        example_values:
+        - 1
+        - 12
+      data_tests:
+      - not_null
+    - name: ACADEMIC_YEAR_KEY
+      description: Academic year as a number (4 digits); key of the Academic Year level. An academic year
+        runs Fall through Summer.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Academic Year Key
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Academic Year
+        hierarchy:
+          name: Academic Calendar
+          level: Academic Year
+      data_tests:
+      - not_null
+    - name: ACADEMIC_YEAR_NAME
+      description: 'Academic year label ''AYyyyy-yy'', Fall through Summer: AY2026-27 is Fall 2026, Spring
+        2027 and Summer 2027. Its headcount is the fall census. Days 2018-07-01 to 2018-08-15 fall in
+        AY2017-18.'
+      data_type: VARCHAR(10)
+      meta:
+        label: Academic Year
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Academic Year
+        hierarchy:
+          name: Academic Calendar
+          level: Academic Year
+        example_values:
+        - AY2017-18
+        - AY2025-26
+        - AY2026-27
+      data_tests:
+      - not_null
+    - name: TERM_KEY
+      description: Key of the academic term (6 digits, sorts chronologically); key of the Term level.
+        FACT_ENROLLMENT_CENSUS.TERM_KEY carries the same key.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Term Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+        hierarchy:
+          name: Academic Calendar
+          level: Term
+      data_tests:
+      - not_null
+    - name: TERM_NAME
+      description: Academic term as 'Fall yyyy', 'Spring yyyy' or 'Summer yyyy'. Every day belongs to
+        one term. Enrollment is a census per term; the fall term is the census of record.
+      data_type: VARCHAR(12)
+      meta:
+        label: Term
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+        hierarchy:
+          name: Academic Calendar
+          level: Term
+        example_values:
+        - Summer 2018
+        - Fall 2025
+        - Spring 2026
+        - Fall 2026
+      data_tests:
+      - not_null
+    - name: TERM_OF_YEAR
+      description: 'Order of the term within a calendar year: 1 = Spring, 2 = Summer, 3 = Fall.'
+      data_type: NUMBER(1,0)
+      meta:
+        label: Term of Year
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: 1
+          meaning: Spring
+        - value: 2
+          meaning: Summer
+        - value: 3
+          meaning: Fall
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - 1
+          - 2
+          - 3
+          quote: false
+    - name: TERM_TYPE
+      description: 'Fall, Spring or Summer. Fall is the census of record: a year''s headcount is its fall
+        census.'
+      data_type: VARCHAR(6)
+      meta:
+        label: Term Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+        - Census of Record
+        allowed_values:
+        - value: Fall
+          meaning: 16 Aug to 31 Dec; census 15 Sep; the census of record
+        - value: Spring
+          meaning: 1 Jan to 15 May; census 1 Feb
+        - value: Summer
+          meaning: 16 May to 15 Aug; census 15 Jun
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Fall
+          - Spring
+          - Summer
+    - name: PRIOR_YEAR_QUARTER_KEY
+      description: QUARTER_KEY of the same calendar quarter one year earlier; drives prior-year comparisons
+        at Quarter.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Prior Year Quarter Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_MONTH_KEY
+      description: MONTH_KEY of the same calendar month one year earlier.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Prior Year Month Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_DATE_KEY
+      description: DATE_KEY of the same day one year earlier. Not used by the model (facts are term- or
+        month-grain).
+      data_type: NUMBER(8,0)
+      meta:
+        label: Prior Year Date Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_FISCAL_YEAR_QUARTER_KEY
+      description: FISCAL_QUARTER_KEY of the same fiscal quarter one fiscal year earlier.
+      data_type: NUMBER(5,0)
+      meta:
+        label: Prior Fiscal Year Quarter Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_FISCAL_YEAR_MONTH_KEY
+      description: FISCAL_MONTH_KEY of the same fiscal month one fiscal year earlier; drives Grant Expenditures
+        Prior Fiscal Year by month.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Prior Fiscal Year Month Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: PRIOR_YEAR_TERM_KEY
+      description: TERM_KEY of the same term one academic year earlier (Fall 2026 -> Fall 2025); drives
+        Census Headcount Prior Year and the fall-over-fall growth metrics.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Prior Year Term Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+      data_tests:
+      - not_null
+  - name: DIM_CAMPUS
+    description: 'The university''s three campuses: the residential flagship main campus, an urban commuter
+      campus downtown and a regional campus. Three rows; enrollment and retention cohorts join on CAMPUS_KEY,
+      grant activity does not carry a campus.'
+    meta:
+      label: Campus
+      role: dimension
+      scd_type: 1
+      grain: one row per campus
+      business_purpose: Splits headcount and retention by campus, the standard 'by campus' table in BI
+        tools.
+      synonyms:
+      - campus
+      - site
+      - location
+      primary_key:
+      - CAMPUS_KEY
+      row_count: 3
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CAMPUS (no CSV in this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Fixed list of three fictional campuses.
+      known_limitations:
+      - 'Grant activity has no campus: Sponsored Research metrics are empty by campus.'
+      example_questions:
+      - Fall 2026 headcount by campus
+      tags:
+      - dimension
+    columns:
+    - name: CAMPUS_KEY
+      description: Surrogate key of the campus; joined from FACT_ENROLLMENT_CENSUS.CAMPUS_KEY and FACT_RETENTION_COHORT.CAMPUS_KEY.
+        Key of the Campus level (sorted by this key).
+      data_type: NUMBER(4,0)
+      meta:
+        label: Campus Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Campus
+          level: Campus
+      data_tests:
+      - not_null
+      - unique
+    - name: CAMPUS_CODE
+      description: Short code of the campus (the model's Campus Code attribute).
+      data_type: VARCHAR(4)
+      meta:
+        label: Campus Code
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: MAIN
+          meaning: Main (residential flagship) campus
+        - value: DT
+          meaning: Downtown (urban commuter) campus
+        - value: NS
+          meaning: Northshore (regional) campus
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - MAIN
+          - DT
+          - NS
+    - name: CAMPUS_NAME
+      description: 'Campus name, the display name of the Campus level. Fall 2026 census: main campus 26,318,
+        downtown 8,982, Northshore 3,476.'
+      data_type: VARCHAR(40)
+      meta:
+        label: Campus
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Campus
+        allowed_values:
+        - value: Harborview Main Campus
+          meaning: Residential flagship (code MAIN)
+        - value: Harbor Downtown Campus
+          meaning: Urban commuter campus (code DT)
+        - value: Northshore Campus
+          meaning: Regional campus (code NS)
+        hierarchy:
+          name: Campus
+          level: Campus
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Harborview Main Campus
+          - Harbor Downtown Campus
+          - Northshore Campus
+    - name: CAMPUS_TYPE
+      description: Kind of campus (the model's Campus Type attribute).
+      data_type: VARCHAR(30)
+      meta:
+        label: Campus Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: Residential flagship
+          meaning: Main campus
+        - value: Urban commuter
+          meaning: Downtown campus
+        - value: Regional
+          meaning: Northshore campus
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Residential flagship
+          - Urban commuter
+          - Regional
+  - name: DIM_PROGRAM
+    description: Degree programs (57 per the repo documentation) in eight colleges and schools, forming
+      the College > Program hierarchy. DEGREE_LEVEL marks each program Undergraduate or Graduate. Enrollment
+      joins at Program on PROGRAM_KEY; the retention and grant facts carry only the college name and join
+      at the College level.
+    meta:
+      label: Program
+      role: dimension
+      scd_type: 1
+      grain: one row per degree program
+      business_purpose: Answers which colleges and programs are growing or shrinking, and where research
+        money goes by college.
+      synonyms:
+      - program
+      - programme
+      - major
+      - degree
+      - college
+      - school
+      primary_key:
+      - PROGRAM_KEY
+      row_count: 57
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_PROGRAM (no CSV in this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Fixed list of fictional programs.
+      known_limitations:
+      - COLLEGE_NAME is not unique here (one row per program), so joining a fact's COLLEGE_NAME to this
+        table fans out; aggregate to college first.
+      example_questions:
+      - Which colleges are growing fall over fall?
+      - Which programmes are growing fastest?
+      tags:
+      - dimension
+    columns:
+    - name: PROGRAM_KEY
+      description: Surrogate key of the program; joined from FACT_ENROLLMENT_CENSUS.PROGRAM_KEY. Key of
+        the Program level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Program Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Program
+          level: Program
+      data_tests:
+      - not_null
+      - unique
+    - name: PROGRAM_CODE
+      description: 'Program code: the two-letter college code plus a number, e.g. ''AS101''. Sort order
+        of the Program level.'
+      data_type: VARCHAR(6)
+      meta:
+        label: Program Code
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - AS101
+        - AS105
+        - CS101
+      data_tests:
+      - not_null
+    - name: PROGRAM_NAME
+      description: 'Degree program name, the display name of the Program level. Fall 2026 fastest growers:
+        Health Information Management +15.5%, MS Computer Science +12.6%, Data Science +11.1%.'
+      data_type: VARCHAR(50)
+      meta:
+        label: Program
+        logical_type: name
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Program
+        hierarchy:
+          name: Program
+          level: Program
+        example_values:
+        - Biology
+        - Psychology
+        - Data Science
+        - MS Computer Science
+        - Health Information Management
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: COLLEGE_NAME
+      description: College or school that owns the program; the College level (keyed and sorted by this
+        name). The retention and grant facts join here by name.
+      data_type: VARCHAR(50)
+      meta:
+        label: College
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - College
+        allowed_values: &id001
+        - value: College of Arts & Sciences
+          meaning: College code AS
+        - value: School of Business
+          meaning: College code BU
+        - value: School of Computing & Data Science
+          meaning: College code CS
+        - value: College of Education
+          meaning: College code ED
+        - value: College of Engineering
+          meaning: College code EN
+        - value: College of Fine Arts
+          meaning: College code FA
+        - value: School of Nursing & Health Sciences
+          meaning: College code NH
+        - value: School of Public Policy
+          meaning: College code PP
+        hierarchy:
+          name: Program
+          level: College
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - College of Arts & Sciences
+          - School of Business
+          - School of Computing & Data Science
+          - College of Education
+          - College of Engineering
+          - College of Fine Arts
+          - School of Nursing & Health Sciences
+          - School of Public Policy
+    - name: COLLEGE_CODE
+      description: Two-letter code of the college; also the prefix of PROGRAM_CODE.
+      data_type: VARCHAR(2)
+      meta:
+        label: College Code
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: AS
+          meaning: College of Arts & Sciences
+        - value: BU
+          meaning: School of Business
+        - value: CS
+          meaning: School of Computing & Data Science
+        - value: ED
+          meaning: College of Education
+        - value: EN
+          meaning: College of Engineering
+        - value: FA
+          meaning: College of Fine Arts
+        - value: NH
+          meaning: School of Nursing & Health Sciences
+        - value: PP
+          meaning: School of Public Policy
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - AS
+          - BU
+          - CS
+          - ED
+          - EN
+          - FA
+          - NH
+          - PP
+    - name: DEGREE_LEVEL
+      description: Whether the program is undergraduate or graduate. Same values as DIM_CLASSIFICATION.STUDENT_LEVEL
+        but a property of the program, not the student.
+      data_type: VARCHAR(15)
+      meta:
+        label: Degree Level
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        allowed_values:
+        - value: Undergraduate
+          meaning: Bachelor's program
+        - value: Graduate
+          meaning: Master's or doctoral program
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Undergraduate
+          - Graduate
+  - name: DIM_CLASSIFICATION
+    description: 'Six class standings under two student levels: Undergraduate (Freshman, Sophomore, Junior,
+      Senior) and Graduate (Master''s, Doctoral). Enrollment joins on CLASSIFICATION_KEY; the other facts
+      do not carry it.'
+    meta:
+      label: Student Level and Classification
+      role: dimension
+      scd_type: 0
+      grain: one row per class standing
+      business_purpose: Splits headcount and FTE into undergraduate and graduate, which also sets the
+        FTE divisor (15 or 12 credit hours).
+      synonyms:
+      - student level
+      - class standing
+      - classification
+      primary_key:
+      - CLASSIFICATION_KEY
+      row_count: 6
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CLASSIFICATION (no CSV in this
+          bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Fixed list.
+      known_limitations:
+      - Enrollment only.
+      example_questions:
+      - Fall 2026 undergraduate and graduate headcount
+      tags:
+      - dimension
+    columns:
+    - name: CLASSIFICATION_KEY
+      description: Surrogate key of the class standing; joined from FACT_ENROLLMENT_CENSUS.CLASSIFICATION_KEY.
+        Key and sort of the Classification level.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Classification Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Student Level
+          level: Classification
+      data_tests:
+      - not_null
+      - unique
+    - name: STUDENT_LEVEL
+      description: 'Undergraduate or Graduate, the top level of the Student Level hierarchy. Fall 2026:
+        32,602 undergraduates and 6,174 graduates.'
+      data_type: VARCHAR(15)
+      meta:
+        label: Student Level
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Student Level
+        allowed_values:
+        - value: Undergraduate
+          meaning: Freshman to Senior; FTE = credit hours / 15
+        - value: Graduate
+          meaning: Master's and Doctoral; FTE = credit hours / 12
+        hierarchy:
+          name: Student Level
+          level: Student Level
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Undergraduate
+          - Graduate
+    - name: CLASSIFICATION
+      description: Class standing of the student.
+      data_type: VARCHAR(12)
+      meta:
+        label: Classification
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Student Level
+        allowed_values:
+        - value: Freshman
+          meaning: Undergraduate, first year
+        - value: Sophomore
+          meaning: Undergraduate, second year
+        - value: Junior
+          meaning: Undergraduate, third year
+        - value: Senior
+          meaning: Undergraduate, fourth year+
+        - value: Master's
+          meaning: Graduate, master's
+        - value: Doctoral
+          meaning: Graduate, doctoral
+        hierarchy:
+          name: Student Level
+          level: Classification
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Freshman
+          - Sophomore
+          - Junior
+          - Senior
+          - Master's
+          - Doctoral
+  - name: DIM_RESIDENCY
+    description: 'Tuition residency status: In-State, Out-of-State or International. It drives the tuition
+      rate and joins to enrollment and retention cohorts on RESIDENCY_KEY.'
+    meta:
+      label: Residency
+      role: dimension
+      scd_type: 0
+      grain: one row per tuition residency status
+      business_purpose: Tracks international enrollment and its tuition effect; splits graduation rates.
+      synonyms:
+      - residency
+      - tuition status
+      - domicile
+      primary_key:
+      - RESIDENCY_KEY
+      row_count: 3
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_RESIDENCY (no CSV in this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Fixed list.
+      known_limitations:
+      - Grant activity has no residency.
+      example_questions:
+      - How is international enrollment doing?
+      tags:
+      - dimension
+    columns:
+    - name: RESIDENCY_KEY
+      description: Surrogate key of the residency status; joined from FACT_ENROLLMENT_CENSUS.RESIDENCY_KEY
+        and FACT_RETENTION_COHORT.RESIDENCY_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Residency Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Residency
+          level: Residency
+      data_tests:
+      - not_null
+      - unique
+    - name: RESIDENCY
+      description: 'Tuition residency status. Fall 2026 tuition per credit hour: In-State $496.34, Out-of-State
+        $1,324.04, International $1,464.96.'
+      data_type: VARCHAR(15)
+      meta:
+        label: Residency
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: indirect
+          sensitivity: internal
+        glossary_terms:
+        - Residency
+        allowed_values:
+        - value: In-State
+          meaning: State resident rate
+        - value: Out-of-State
+          meaning: Domestic non-resident rate
+        - value: International
+          meaning: International student rate
+        hierarchy:
+          name: Residency
+          level: Residency
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - In-State
+          - Out-of-State
+          - International
+  - name: DIM_AWARD
+    description: 'Sponsored research awards (120 per the repo documentation) with sponsor, holding college,
+      start and end dates, total award amount and the negotiated indirect cost rate. It is in the warehouse
+      but NOT in the semantic model: the model reads award and sponsor attributes from DIM_AWARD_PERIOD,
+      which carries them flattened per budget period.'
+    meta:
+      label: Sponsored Award
+      role: dimension
+      scd_type: 1
+      grain: one row per sponsored award
+      business_purpose: Award-level reference data (lifetime amount, indirect cost rate) that the period-level
+        table does not carry.
+      synonyms:
+      - award
+      - grant
+      - sponsored project
+      primary_key:
+      - AWARD_KEY
+      row_count: 120
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD (no CSV in this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Synthetic awards with fictional sponsors.
+      known_limitations:
+      - Not in the AtScale model.
+      - SPONSOR_KEY has no sponsor table.
+      example_questions:
+      - What is the total amount and indirect cost rate of award HSU-1042?
+      tags:
+      - dimension
+      - not-in-model
+    columns:
+    - name: AWARD_KEY
+      description: Surrogate key of the award; joined from DIM_AWARD_PERIOD.AWARD_KEY and FACT_GRANT_ACTIVITY.AWARD_KEY.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Award Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: AWARD_NUMBER
+      description: University award number 'HSU-nnnn', unique per award.
+      data_type: VARCHAR(10)
+      meta:
+        label: Award Number
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Sponsored Award
+        example_values:
+        - HSU-1001
+        - HSU-1042
+      data_tests:
+      - not_null
+    - name: AWARD_TITLE
+      description: Title of the funded project (fictional).
+      data_type: VARCHAR(60)
+      meta:
+        label: Award Title
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - Autonomous Systems Study
+        - Coastal Resilience Initiative
+      data_tests:
+      - not_null
+    - name: SPONSOR_KEY
+      description: Key of the sponsor. There is no sponsor table; use SPONSOR_NAME.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Sponsor Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: SPONSOR_TYPE
+      description: Kind of sponsor funding the award.
+      data_type: VARCHAR(12)
+      meta:
+        label: Sponsor Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Sponsor Type
+        allowed_values: &id002
+        - value: Federal
+          meaning: Federal agency sponsor; about 90% of FY2026 spend
+        - value: State
+          meaning: State agency sponsor
+        - value: Foundation
+          meaning: Private foundation sponsor
+        - value: Industry
+          meaning: Company sponsor
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Federal
+          - State
+          - Foundation
+          - Industry
+    - name: SPONSOR_NAME
+      description: Sponsoring agency, foundation or company (fictional). The eleven example values are
+        the sponsors with grant spend, as returned by the AtScale model on demo2 on 2026-11-26; sponsors
+        with no activity rows may exist, so the list is not complete.
+      data_type: VARCHAR(40)
+      meta:
+        label: Sponsor
+        logical_type: name
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values: &id003
+        - Federal Science Agency
+        - Federal Health Agency
+        - Federal Energy Agency
+        - Federal Defense Research Agency
+        - Federal Education Agency
+        - State Higher Education Agency
+        - State Health Department
+        - Harbor Community Foundation
+        - National Science Foundation Trust
+        - Industry Partner A
+        - Industry Partner B
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: COLLEGE_NAME
+      description: College holding the award; same values as DIM_PROGRAM.COLLEGE_NAME.
+      data_type: VARCHAR(50)
+      meta:
+        label: Award College
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - College
+        allowed_values: *id001
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - College of Arts & Sciences
+          - School of Business
+          - School of Computing & Data Science
+          - College of Education
+          - College of Engineering
+          - College of Fine Arts
+          - School of Nursing & Health Sciences
+          - School of Public Policy
+    - name: AWARD_START_DATE
+      description: First day of the award. Budget periods run in twelve-month years from this date.
+      data_type: DATE
+      meta:
+        label: Award Start Date
+        logical_type: date
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Award Period
+      data_tests:
+      - not_null
+    - name: AWARD_END_DATE
+      description: Last day of the award (end of its final budget period).
+      data_type: DATE
+      meta:
+        label: Award End Date
+        logical_type: date
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+    - name: TOTAL_AWARD_AMOUNT
+      description: Lifetime amount of the award across all its budget periods, in USD. Sum across awards
+        is valid; never add it to grant fact rows (it is per award, not per month).
+      data_type: NUMBER(14,2)
+      meta:
+        label: Total Award Amount
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+      data_tests:
+      - not_null
+    - name: INDIRECT_COST_RATE
+      description: Negotiated facilities-and-administrative rate of the award as a fraction (NUMBER(5,3),
+        e.g. 0.550). Never sum it; compare with the realised rate SUM(INDIRECT_COST) / SUM(DIRECT_COST).
+      data_type: NUMBER(5,3)
+      meta:
+        label: Indirect Cost Rate (negotiated)
+        logical_type: ratio
+        semantic_role: measure
+        aggregation: none
+        additivity: non_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Indirect Cost Rate
+      data_tests:
+      - not_null
+  - name: DIM_AWARD_PERIOD
+    description: 'One row per twelve-month budget period of a sponsored award (432 per the repo documentation),
+      flattened with its award and sponsor so it forms the Sponsor Type > Sponsor > Award > Award Period
+      hierarchy. Periods run from the award''s own start date on the sponsor''s calendar, not the university''s
+      fiscal year: award HSU-1042 Year 2 is 2025-09-01 to 2026-08-31, which overlaps FY2026 and FY2027.
+      Periods can lie in the future (up to 2028).'
+    meta:
+      label: Award Budget Period
+      role: dimension
+      scd_type: 1
+      grain: one row per award budget period (award year)
+      business_purpose: Answers 'how much of this award year's budget is spent' on the sponsor's calendar,
+        which a fiscal-year query cannot.
+      synonyms:
+      - award period
+      - budget period
+      - award year
+      - grant year
+      primary_key:
+      - AWARD_PERIOD_KEY
+      row_count: 432
+      refresh_cadence: static
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD_PERIOD (no CSV in this
+          bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Each synthetic award split into twelve-month periods from its start date.
+      known_limitations:
+      - Award and sponsor columns repeat DIM_AWARD; they are denormalised copies.
+      example_questions:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+      tags:
+      - dimension
+      derived_columns:
+      - name: AWARD_LABEL
+        expression: AWARD_NUMBER || ' ' || AWARD_TITLE
+        description: 'Award number and title, e.g. ''HSU-1042 Autonomous Systems Study'': the Award level''s
+          display name. An SML calculated column, not stored in the table.'
+    columns:
+    - name: AWARD_PERIOD_KEY
+      description: Surrogate key of the budget period; joined from FACT_GRANT_ACTIVITY.AWARD_PERIOD_KEY.
+        Key of the Award Period level.
+      data_type: NUMBER(7,0)
+      meta:
+        label: Award Period Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Award
+          level: Award Period
+      data_tests:
+      - not_null
+      - unique
+    - name: AWARD_PERIOD_NAME
+      description: Display name 'HSU-nnnn Year n (start to end)', the Award Period level name.
+      data_type: VARCHAR(60)
+      meta:
+        label: Award Period
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Award Period
+        hierarchy:
+          name: Award
+          level: Award Period
+        example_values:
+        - HSU-1042 Year 2 (2025-09-01 to 2026-08-31)
+        - HSU-1001 Year 1 (2026-01-01 to 2026-12-31)
+      data_tests:
+      - not_null
+    - name: AWARD_KEY
+      description: Key of the award this period belongs to; joins to DIM_AWARD.AWARD_KEY. Key of the Award
+        level.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Award Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Award
+          level: Award
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_AWARD')
+          field: AWARD_KEY
+    - name: AWARD_NUMBER
+      description: Award number 'HSU-nnnn'; sort order of the Award level and the usual filter for one
+        award.
+      data_type: VARCHAR(10)
+      meta:
+        label: Award Number
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Sponsored Award
+        example_values:
+        - HSU-1001
+        - HSU-1042
+      data_tests:
+      - not_null
+    - name: AWARD_TITLE
+      description: Title of the award (fictional).
+      data_type: VARCHAR(60)
+      meta:
+        label: Award Title
+        logical_type: text
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - Autonomous Systems Study
+        - Battery Materials Study
+      data_tests:
+      - not_null
+    - name: SPONSOR_TYPE
+      description: Kind of sponsor; top level of the Award hierarchy.
+      data_type: VARCHAR(12)
+      meta:
+        label: Sponsor Type
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Sponsor Type
+        allowed_values: *id002
+        hierarchy:
+          name: Award
+          level: Sponsor Type
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - Federal
+          - State
+          - Foundation
+          - Industry
+    - name: SPONSOR_NAME
+      description: Sponsoring agency, foundation or company (fictional); the Sponsor level. The eleven
+        example values are the sponsors with grant spend, as returned by the AtScale model on demo2 on
+        2026-11-26; sponsors with no activity rows may exist, so the list is not complete.
+      data_type: VARCHAR(40)
+      meta:
+        label: Sponsor
+        logical_type: name
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        hierarchy:
+          name: Award
+          level: Sponsor
+        example_values: *id003
+        values_complete: false
+      data_tests:
+      - not_null
+    - name: COLLEGE_NAME
+      description: College holding the award (the model's Award College attribute); same values as the
+        Program Dimension's College.
+      data_type: VARCHAR(50)
+      meta:
+        label: Award College
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - College
+        allowed_values: *id001
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - College of Arts & Sciences
+          - School of Business
+          - School of Computing & Data Science
+          - College of Education
+          - College of Engineering
+          - College of Fine Arts
+          - School of Nursing & Health Sciences
+          - School of Public Policy
+    - name: PERIOD_NUMBER
+      description: 'Budget year of the award: 1, 2, 3 ...'
+      data_type: NUMBER(2,0)
+      meta:
+        label: Period Number
+        logical_type: integer
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        example_values:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+      data_tests:
+      - not_null
+    - name: PERIOD_START_DATE
+      description: First day of the budget period.
+      data_type: DATE
+      meta:
+        label: Period Start Date
+        logical_type: date
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Award Period
+      data_tests:
+      - not_null
+    - name: PERIOD_END_DATE
+      description: Last day of the budget period.
+      data_type: DATE
+      meta:
+        label: Period End Date
+        logical_type: date
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Award Period
+      data_tests:
+      - not_null
+    - name: PERIOD_BUDGET
+      description: 'Budget of the period in USD (HSU-1042 Year 2: $1,400,000). Sum across periods is valid.
+        The fact carries the same amount as AWARD_PERIOD_BUDGET (once) and PERIOD_BUDGET_ALLOTMENT (spread
+        monthly).'
+      data_type: NUMBER(14,2)
+      meta:
+        label: Period Budget
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Award Period Budget
+      data_tests:
+      - not_null
+  - name: FACT_ENROLLMENT_CENSUS
+    description: 'Census-day enrollment for every term from Fall 2022 to Fall 2026 (12,636 rows per the
+      repo documentation), by campus, program, classification and residency. HEADCOUNT and FTE are SNAPSHOTS
+      on the census day and must never be summed across terms: the year''s headcount is the fall census.
+      CREDIT_HOURS and TUITION_REVENUE are additive across terms. DATE_KEY is the term''s census day (15
+      Sep, 1 Feb, 15 Jun).'
+    meta:
+      label: Enrollment Census
+      role: fact
+      fact_type: periodic_snapshot
+      grain: one row per term census x campus x program x classification x residency
+      business_purpose: 'The governed source of headcount, FTE, credit hours and tuition: ''how many students
+        do we have'', by campus, college, program, level and residency.'
+      synonyms:
+      - enrollment
+      - census
+      - headcount
+      - registrations
+      primary_key:
+      - ENROLLMENT_KEY
+      natural_key:
+      - DATE_KEY
+      - CAMPUS_KEY
+      - PROGRAM_KEY
+      - CLASSIFICATION_KEY
+      - RESIDENCY_KEY
+      row_count: 12636
+      time_column: DATE_KEY
+      refresh_cadence: per term census (simulated); latest Fall 2026 (census 2026-09-15)
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_ENROLLMENT_CENSUS (no CSV in
+          this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Synthetic census counts per term and segment; tuition = credit hours x the residency rate;
+          FTE from credit hours by student level.
+      known_limitations:
+      - No course sections, admissions or financial aid.
+      - 'Summer censuses are small (Summer 2026: 11,379) and are not a year''s headcount.'
+      example_questions:
+      - How many students are enrolled this fall?
+      - Fall 2026 headcount by campus
+      - Which colleges are growing fall over fall?
+      tags:
+      - fact
+      - snapshot
+      - enrollment
+    columns:
+    - name: ENROLLMENT_KEY
+      description: Surrogate key of the census row.
+      data_type: NUMBER(10,0)
+      meta:
+        label: Enrollment Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: Census day of the term the row counts; joins to DIM_DATE.DATE_KEY, which places it
+        in a term, academic year, fiscal year and calendar year. This is the trigger of the headcount/FTE
+        snapshot logic.
+      data_type: NUMBER(8,0)
+      meta:
+        label: Census Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Census Day
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_DATE')
+          field: DATE_KEY
+    - name: TERM_KEY
+      description: Key of the term counted, the same value as DIM_DATE.TERM_KEY on the census day. The
+        model does not use it (it joins through DATE_KEY); filter on DIM_DATE.TERM_NAME via DATE_KEY instead.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Term Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+        caveats:
+        - Joining TERM_KEY to DIM_DATE.TERM_KEY matches every day of the term (about 90-140 rows) and
+          multiplies sums. Join DATE_KEY instead.
+      data_tests:
+      - not_null
+    - name: CAMPUS_KEY
+      description: Campus of the students; joins to DIM_CAMPUS.CAMPUS_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Campus Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_CAMPUS')
+          field: CAMPUS_KEY
+    - name: PROGRAM_KEY
+      description: Program of the students; joins to DIM_PROGRAM.PROGRAM_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Program Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_PROGRAM')
+          field: PROGRAM_KEY
+    - name: CLASSIFICATION_KEY
+      description: Class standing of the students; joins to DIM_CLASSIFICATION.CLASSIFICATION_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Classification Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_CLASSIFICATION')
+          field: CLASSIFICATION_KEY
+    - name: RESIDENCY_KEY
+      description: Tuition residency of the students; joins to DIM_RESIDENCY.RESIDENCY_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Residency Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_RESIDENCY')
+          field: RESIDENCY_KEY
+    - name: HEADCOUNT
+      description: 'Students enrolled on the term''s census day in this segment. A snapshot: sum it across
+        campuses, programs, classifications and residencies within ONE term, never across terms. Fall
+        2026 total: 38,776.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Census Headcount
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: semi_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Census Headcount
+        - Census Day
+        caveats:
+        - Summing Spring, Summer and Fall 2026 gives 85,687, more than double the 38,776 students.
+      data_tests:
+      - not_null
+    - name: CREDIT_HOURS
+      description: 'Student credit hours enrolled on the census day in this segment. Additive across terms
+        and segments. Fall 2026: 516,929.5.'
+      data_type: NUMBER(12,1)
+      meta:
+        label: Credit Hours
+        logical_type: decimal
+        semantic_role: measure
+        unit: credit hours
+        format: '#,##0.0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Credit Hour
+      data_tests:
+      - not_null
+    - name: FTE
+      description: 'Full-time-equivalent students: credit hours / 15 for undergraduates or / 12 for graduates,
+        stored per row rounded to 0.1. A snapshot like HEADCOUNT: one term at a time. Fall 2026: 35,379.8.'
+      data_type: NUMBER(10,1)
+      meta:
+        label: Census FTE
+        logical_type: decimal
+        semantic_role: measure
+        unit: FTE
+        format: '#,##0.0'
+        aggregation: sum
+        additivity: semi_additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - FTE
+        derivation: CREDIT_HOURS / 15 (Undergraduate) or / 12 (Graduate), per row, rounded to one decimal.
+        caveats:
+        - 'Recomputing FTE from summed credit hours differs slightly from SUM(FTE) because of per-row
+          rounding (Fall 2026 graduate: 55,105.3 / 12 = 4,592.1 vs 4,592.3 stored).'
+      data_tests:
+      - not_null
+    - name: TUITION_REVENUE
+      description: 'Tuition charged for the census enrollment: credit hours x the residency tuition rate,
+        in USD. Additive across terms. Fall 2026: $392,884,569.15.'
+      data_type: NUMBER(14,2)
+      meta:
+        label: Tuition Revenue
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Tuition Revenue
+        derivation: CREDIT_HOURS x the per-credit-hour rate for the row's residency.
+      data_tests:
+      - not_null
+  - name: FACT_RETENTION_COHORT
+    description: Entering fall cohorts Fall 2018 to Fall 2025 (501 rows per the repo documentation) by
+      campus, college and residency, with the first-time full-time (FTFT) cohort size, all new first-years,
+      those retained to the second fall and those graduating within four and six years. Graduation counts
+      are only populated for cohorts old enough to observe them (Fall 2022 and earlier for four years,
+      Fall 2020 and earlier for six), and COHORT_*_OBSERVABLE carries the matching denominator (zero otherwise).
+      DATE_KEY is the cohort's fall census day; the table carries the college name, not a program.
+    meta:
+      label: Retention and Graduation Cohort
+      role: fact
+      fact_type: accumulating_snapshot
+      grain: one row per entering fall cohort x campus x college x residency
+      business_purpose: 'Governed retention and graduation rates on the IPEDS definition: retained or
+        graduated divided by the FTFT cohort, never by all new first-years.'
+      synonyms:
+      - cohort
+      - retention
+      - graduation
+      - persistence
+      primary_key:
+      - COHORT_KEY
+      natural_key:
+      - DATE_KEY
+      - CAMPUS_KEY
+      - COLLEGE_NAME
+      - RESIDENCY_KEY
+      row_count: 501
+      time_column: DATE_KEY
+      refresh_cadence: per fall cohort (simulated); latest cohort Fall 2025
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_RETENTION_COHORT (no CSV in
+          this bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Synthetic cohort counts per segment with retention and graduation outcomes; outcomes too
+          recent to observe are zero.
+      known_limitations:
+      - 'College, not program: retention metrics are empty by Program.'
+      - Graduation counts for unobservable cohorts are 0, not NULL, with a 0 denominator, so rates are
+        empty rather than wrong.
+      example_questions:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+      - What is the six-year graduation rate for the Fall 2020 cohort?
+      tags:
+      - fact
+      - cohort
+      - retention
+    columns:
+    - name: COHORT_KEY
+      description: Surrogate key of the cohort row.
+      data_type: NUMBER(10,0)
+      meta:
+        label: Cohort Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: Fall census day of the entering cohort (e.g. 2025-09-15 for the Fall 2025 cohort);
+        joins to DIM_DATE.DATE_KEY, so the Term level names the cohort.
+      data_type: NUMBER(8,0)
+      meta:
+        label: Cohort Census Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - FTFT Cohort
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_DATE')
+          field: DATE_KEY
+    - name: COHORT_TERM_KEY
+      description: TERM_KEY of the entering fall term. Not used by the model; filter the cohort through
+        DATE_KEY and DIM_DATE.TERM_NAME.
+      data_type: NUMBER(6,0)
+      meta:
+        label: Cohort Term Key
+        logical_type: identifier
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Term
+        caveats:
+        - Joining it to DIM_DATE.TERM_KEY fans out to every day of the term.
+      data_tests:
+      - not_null
+    - name: CAMPUS_KEY
+      description: Campus of the cohort; joins to DIM_CAMPUS.CAMPUS_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Campus Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_CAMPUS')
+          field: CAMPUS_KEY
+    - name: COLLEGE_NAME
+      description: College of the cohort members, by name. The model joins it to the College level of
+        the Program Dimension; it is not unique in DIM_PROGRAM, so in SQL group by this column directly
+        instead of joining.
+      data_type: VARCHAR(50)
+      meta:
+        label: College
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - College
+        allowed_values: *id001
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - College of Arts & Sciences
+          - School of Business
+          - School of Computing & Data Science
+          - College of Education
+          - College of Engineering
+          - College of Fine Arts
+          - School of Nursing & Health Sciences
+          - School of Public Policy
+    - name: RESIDENCY_KEY
+      description: Residency of the cohort; joins to DIM_RESIDENCY.RESIDENCY_KEY.
+      data_type: NUMBER(4,0)
+      meta:
+        label: Residency Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_RESIDENCY')
+          field: RESIDENCY_KEY
+    - name: FTFT_COHORT_SIZE
+      description: 'First-time, full-time, degree-seeking students entering in the fall: the IPEDS cohort
+        and the only valid denominator for retention and graduation rates. Fall 2025: 7,960.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: FTFT Cohort
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - FTFT Cohort
+      data_tests:
+      - not_null
+    - name: ALL_NEW_FIRST_YEARS
+      description: 'Every new first-year student, adding part-time, non-degree and late admits to the
+        FTFT cohort. Context only: it is the WRONG retention denominator (Fall 2025: 9,699, which turns
+        86.7% into 71.2%).'
+      data_type: NUMBER(8,0)
+      meta:
+        label: All New First-Year Students
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - All New First-Year Students
+      data_tests:
+      - not_null
+    - name: RETAINED_SECOND_FALL
+      description: 'FTFT cohort members enrolled on the census day of the following fall. Fall 2025 cohort:
+        6,902.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Retained to Second Fall
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Fall-to-Fall Retention Rate
+      data_tests:
+      - not_null
+    - name: GRADUATED_4YR
+      description: FTFT cohort members who graduated within four years; populated only for cohorts Fall
+        2022 and earlier, 0 for younger cohorts.
+      data_type: NUMBER(8,0)
+      meta:
+        label: Graduated in Four Years
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Graduation Rate
+      data_tests:
+      - not_null
+    - name: COHORT_4YR_OBSERVABLE
+      description: 'FTFT cohort size for cohorts old enough to observe a four-year graduation (Fall 2022
+        and earlier), 0 otherwise: the denominator of the four-year rate.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Four-Year Cohort Observable
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Observable Cohort
+      data_tests:
+      - not_null
+    - name: GRADUATED_6YR
+      description: 'FTFT cohort members who graduated within six years; populated only for cohorts Fall
+        2020 and earlier. Fall 2020 cohort: 4,459.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Graduated in Six Years
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Graduation Rate
+      data_tests:
+      - not_null
+    - name: COHORT_6YR_OBSERVABLE
+      description: 'FTFT cohort size for cohorts old enough to observe a six-year graduation (Fall 2020
+        and earlier), 0 otherwise: the denominator of the six-year rate. Fall 2020 cohort: 7,048.'
+      data_type: NUMBER(8,0)
+      meta:
+        label: Six-Year Cohort Observable
+        logical_type: count
+        semantic_role: measure
+        unit: students
+        format: '#,##0'
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Observable Cohort
+      data_tests:
+      - not_null
+  - name: FACT_GRANT_ACTIVITY
+    description: Monthly sponsored-research spending by award budget period from July 2022 to October
+      2026 (3,281 rows per the repo documentation). DIRECT_COST and INDIRECT_COST are spent in the month.
+      PERIOD_BUDGET_ALLOTMENT spreads the period budget evenly over its twelve months, so its sum through
+      a month is the budget elapsed; AWARD_PERIOD_BUDGET carries the full period budget on the period's
+      first month row only, so its sum over a whole period is the budget. DATE_KEY is the month end.
+    meta:
+      label: Grant Activity
+      role: fact
+      fact_type: transaction
+      grain: one row per month end x award budget period
+      business_purpose: 'Grant spend on both calendars: by fiscal year for university finance and by award
+        period for the sponsor''s view of burn.'
+      synonyms:
+      - grant spending
+      - sponsored research
+      - research expenditures
+      primary_key:
+      - GRANT_ACTIVITY_KEY
+      natural_key:
+      - DATE_KEY
+      - AWARD_PERIOD_KEY
+      row_count: 3281
+      time_column: DATE_KEY
+      refresh_cadence: monthly (simulated); latest month end 2026-10-31
+      lineage:
+        source_file: Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_GRANT_ACTIVITY (no CSV in this
+          bundle)
+        generator: harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)
+        method: Synthetic monthly spend per award period with indirect costs at the award's rate; budgets
+          allotted evenly by month.
+      known_limitations:
+      - College, not program, and no campus or residency.
+      - Spend after 2026-10-31 is not present even where award periods run into 2027 or later.
+      example_questions:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+      - How much sponsored research did we spend in FY2026?
+      tags:
+      - fact
+      - finance
+      - sponsored-research
+      derived_columns:
+      - name: TOTAL_COST
+        expression: DIRECT_COST + INDIRECT_COST
+        description: 'Direct plus indirect cost of the month, USD: the base of Grant Expenditures. An
+          SML calculated column, not stored in the table.'
+    columns:
+    - name: GRANT_ACTIVITY_KEY
+      description: Surrogate key of the monthly row.
+      data_type: NUMBER(10,0)
+      meta:
+        label: Grant Activity Key
+        logical_type: identifier
+        semantic_role: key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - unique
+    - name: DATE_KEY
+      description: Month-end day of the activity; joins to DIM_DATE.DATE_KEY for fiscal, academic and
+        calendar rollups.
+      data_type: NUMBER(8,0)
+      meta:
+        label: Month End Date Key
+        logical_type: date
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_DATE')
+          field: DATE_KEY
+    - name: AWARD_PERIOD_KEY
+      description: Budget period charged; joins to DIM_AWARD_PERIOD.AWARD_PERIOD_KEY (the Award Period
+        level).
+      data_type: NUMBER(7,0)
+      meta:
+        label: Award Period Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Award Period
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_AWARD_PERIOD')
+          field: AWARD_PERIOD_KEY
+    - name: AWARD_KEY
+      description: Award charged; joins to DIM_AWARD.AWARD_KEY. Not used by the model (it reaches the
+        award through AWARD_PERIOD_KEY).
+      data_type: NUMBER(6,0)
+      meta:
+        label: Award Key
+        logical_type: foreign_key
+        semantic_role: foreign_key
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - Sponsored Award
+      data_tests:
+      - not_null
+      - relationships:
+          to: source('harborview_university', 'DIM_AWARD')
+          field: AWARD_KEY
+    - name: COLLEGE_NAME
+      description: 'College holding the award, by name. The model joins it to the College level of the
+        Program Dimension; in SQL group by it directly. FY2026: College of Engineering $15.5M leads.'
+      data_type: VARCHAR(50)
+      meta:
+        label: College
+        logical_type: category
+        semantic_role: attribute
+        classification:
+          pii: none
+          sensitivity: internal
+        glossary_terms:
+        - College
+        allowed_values: *id001
+      data_tests:
+      - not_null
+      - accepted_values:
+          values:
+          - College of Arts & Sciences
+          - School of Business
+          - School of Computing & Data Science
+          - College of Education
+          - College of Engineering
+          - College of Fine Arts
+          - School of Nursing & Health Sciences
+          - School of Public Policy
+    - name: PERIOD_BUDGET_ALLOTMENT
+      description: One twelfth of the period budget on every month of the period, in USD; summed through
+        a month it is the budget elapsed so far, the denominator of burn rate.
+      data_type: NUMBER(14,2)
+      meta:
+        label: Award Budget Allotted
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Budget Allotted
+        - Burn Rate
+      data_tests:
+      - not_null
+    - name: AWARD_PERIOD_BUDGET
+      description: 'The full period budget in USD, on the period''s first month row only (0 elsewhere),
+        so a sum over any grouping that contains the whole period is the period budget. HSU-1042 Year
+        2: $1,400,000.'
+      data_type: NUMBER(14,2)
+      meta:
+        label: Award Period Budget
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Award Period Budget
+        caveats:
+        - A time filter that cuts a period counts its full budget if the first month is inside the window
+          and nothing if not. Use it by award period, not by fiscal month.
+      data_tests:
+      - not_null
+    - name: DIRECT_COST
+      description: Direct costs charged to the award in the month, USD.
+      data_type: NUMBER(14,2)
+      meta:
+        label: Grant Direct Costs
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Grant Expenditures
+      data_tests:
+      - not_null
+    - name: INDIRECT_COST
+      description: Facilities and administrative (indirect) costs recovered in the month, USD.
+      data_type: NUMBER(14,2)
+      meta:
+        label: Grant Indirect Costs
+        logical_type: currency
+        semantic_role: measure
+        unit: USD
+        format: $#,##0
+        aggregation: sum
+        additivity: additive
+        classification:
+          pii: none
+          sensitivity: confidential
+        glossary_terms:
+        - Grant Expenditures
+        - Indirect Cost Rate
+      data_tests:
+      - not_null

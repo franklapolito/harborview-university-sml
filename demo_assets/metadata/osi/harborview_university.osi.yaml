@@ -1,0 +1,3315 @@
+# OSI (Open Semantic Interchange / Apache Ossie) 0.1.1 semantic model for harborview_university.
+# Rendered from metadata/catalog.yaml. Validated against scripts/schemas/osi-0.1.1.schema.json.
+# Expressions use ANSI_SQL (0.1.1 has no BigQuery dialect). Extra semantics (additivity,
+# classification, glossary, hierarchies, NLQs) are in custom_extensions[COMMON].data as JSON.
+version: 0.1.1
+semantic_model:
+- name: harborview_university
+  description: 'University Enrollment, Retention and Sponsored Research. Synthetic data for a fictional
+    three-campus public flagship university: census-day enrollment by term, campus, program, class standing
+    and residency (Fall 2022 to Fall 2026), entering fall cohorts with retention and four- and six-year
+    graduation outcomes (Fall 2018 to Fall 2025), and monthly sponsored-research spending by award budget
+    period (July 2022 to October 2026). Three facts sit on a date dimension that carries academic, fiscal
+    and calendar hierarchies, plus campus, program, classification, residency and award dimensions. It
+    answers how many students the university has and how that is changing, what its retention and graduation
+    rates are on the IPEDS definition, and how much sponsored research it spends by fiscal year and by
+    award period. The data already lives in Snowflake (HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY) behind an
+    AtScale SML model; this catalog was backfilled from that model and its documentation, without access
+    to the data. Institutional research, the provost''s office, finance and sponsored programs all report
+    enrollment, retention and grant spend in several BI tools, each with its own definitions. The traps
+    are real: headcount is a per-term snapshot, retention must divide by the first-time full-time cohort,
+    and sponsors count spend on award years rather than the fiscal year. The governed definitions live
+    in the semantic model so every tool and agent returns the same number.'
+  ai_context:
+    instructions: 'Current period is 2026-10-31. Resolve ''now'', ''this fall'', ''this year'' and ''latest''
+      against data as of 2026-10-31: the latest census is Fall 2026 (2026-09-15), the latest cohort Fall
+      2025, the latest grant month October 2026 (FY2027 month 4). Join every fact to DIM_DATE on DATE_KEY
+      and filter terms by DIM_DATE.TERM_NAME (e.g. ''Fall 2026''); never join FACT_ENROLLMENT_CENSUS.TERM_KEY
+      or FACT_RETENTION_COHORT.COHORT_TERM_KEY to DIM_DATE.TERM_KEY. Census headcount and FTE are snapshots:
+      sum HEADCOUNT and FTE within exactly one term. For a year, answer with the fall census (academic
+      year AY2026-27 = Fall 2026 = 38,776). Use the academic calendar for enrollment and retention, the
+      fiscal calendar (1 July to 30 June, named for the year it ends in) for finance, and award periods
+      for sponsor questions about a budget year. Compute retention as SUM(RETAINED_SECOND_FALL) / SUM(FTFT_COHORT_SIZE);
+      never divide by ALL_NEW_FIRST_YEARS. Compute graduation rates as SUM(GRADUATED_nYR) / SUM(COHORT_nYR_OBSERVABLE),
+      never over FTFT_COHORT_SIZE. Compute every rate as a ratio of sums at the grouping asked for, never
+      an average of row or segment rates. Grant Expenditures = DIRECT_COST + INDIRECT_COST. Award Period
+      Budget Spent = expenditures / SUM(AWARD_PERIOD_BUDGET) over the award period''s rows; filter by
+      DIM_AWARD_PERIOD, not by a date range. Group retention and grant facts by their own COLLEGE_NAME
+      column; joining it to DIM_PROGRAM fans out. Retention, graduation and grant metrics have no program;
+      grants have no campus or residency; classification exists only on enrollment. Say so instead of
+      returning a repeated or empty number. In the AtScale model always include a Term, Academic Year
+      or Fiscal Year with Census Headcount or Census FTE; with no time level the engine sums every census.
+      Summing HEADCOUNT for 2026 adds the Spring, Summer and Fall censuses and answers 85,687. Filter
+      to the Fall 2026 census, 38,776. Grouping headcount by calendar YEAR_NAME takes the first term of
+      the calendar year, Spring (2026: 35,532), not the census of record. Use the academic year or the
+      fall term. Dividing retained students by ALL_NEW_FIRST_YEARS gives 71.2% for the Fall 2025 cohort.
+      The IPEDS denominator is FTFT_COHORT_SIZE, giving 86.7%. Dividing graduates by FTFT_COHORT_SIZE
+      across all cohorts counts cohorts too young to graduate. Use COHORT_6YR_OBSERVABLE or COHORT_4YR_OBSERVABLE
+      as the denominator. Answering an award-year question with a fiscal-year filter uses the wrong window
+      (HSU-1042 in FY2026: $1,136,573.33). Filter on DIM_AWARD_PERIOD for the period: Year 2 spent $1,091,999.98
+      of $1,400,000. Joining FACT_RETENTION_COHORT or FACT_GRANT_ACTIVITY to DIM_PROGRAM on COLLEGE_NAME
+      repeats each row once per program of the college. Group by the fact''s COLLEGE_NAME, or join to
+      a DISTINCT list of colleges. Joining a fact''s TERM_KEY to DIM_DATE.TERM_KEY matches every day of
+      the term and multiplies sums by about a hundred. Join on DATE_KEY. Summing AWARD_PERIOD_BUDGET over
+      a date window counts a period''s full budget only if its first month falls inside. Use it by award
+      period, and use PERIOD_BUDGET_ALLOTMENT for budget elapsed to date.'
+    examples:
+    - How many students are enrolled this fall, and how many FTE?
+    - How many students did we have in 2026?
+    - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+    - How much of award HSU-1042's Year 2 budget has been spent?
+    - Which colleges are growing and which are shrinking, fall over fall?
+    - What is the six-year graduation rate for the Fall 2020 cohort?
+    - How much sponsored research did we spend in FY2026, and from whom?
+    - How is international enrollment doing, and what does it mean for tuition?
+    - Which programmes are growing fastest?
+    - Fall 2026 headcount by campus (the Power BI and Excel table)
+  datasets:
+  - name: DIM_DATE
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_DATE
+    primary_key:
+    - DATE_KEY
+    description: 'Shared date dimension with one row per day from 2018-07-01 to 2027-06-30 (3,287 days
+      per the repo documentation), carrying three calendars side by side: the academic calendar (Academic
+      Year > Term > Day), the fiscal calendar (Fiscal Year > Fiscal Quarter > Fiscal Month > Day, 1 July
+      to 30 June, named for the year it ends in) and the plain calendar (Year > Quarter > Month > Day).
+      Fall runs 16 August to 31 December, Spring 1 January to 15 May and Summer 16 May to 15 August; AY2026-27
+      is Fall 2026, Spring 2027 and Summer 2027. The PRIOR_* columns hold the key of the same term, quarter,
+      month or day one year earlier and drive the semantic model''s prior-year (ParallelPeriod) calculations.
+      Every fact joins on DATE_KEY: enrollment on the term''s census day (15 September, 1 February, 15
+      June), retention cohorts on the cohort''s fall census day, grant activity on the month end. Grain:
+      one row per calendar day, 2018-07-01 to 2027-06-30.'
+    ai_context:
+      instructions: 'Lets one question be answered on the right calendar: enrollment and retention on
+        the academic calendar, university finance on the fiscal calendar. ''This year'' is ambiguous without
+        choosing one. Row count is from use_case.md and was not re-checked in this backfill. The day before
+        2018-07-01 is not in the table, so PRIOR_* keys on the first year''s rows point at dates outside
+        it.'
+      synonyms:
+      - calendar
+      - date dimension
+      - academic calendar
+      - fiscal calendar
+      examples:
+      - How many students did we have in AY2026-27?
+      - Grant spend by fiscal quarter in FY2026
+    fields:
+    - name: DATE_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DATE_KEY
+      dimension:
+        is_time: false
+      label: Date Key
+      description: Surrogate key of the day, an 8-digit number (by its width presumably YYYYMMDD; not
+        verified). It is the join target of every fact's DATE_KEY and the key of the Day level, the shared
+        leaf of all three calendar hierarchies.
+      ai_context:
+        synonyms:
+        - day key
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Academic Calendar", "level": "Day"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: DATE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DATE_NAME
+      dimension:
+        is_time: false
+      label: Date Name
+      description: The day as text 'YYYY-MM-DD', the display name of the Day level.
+      ai_context:
+        examples:
+        - '2018-07-01'
+        - '2026-09-15'
+        - '2026-10-31'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: FULL_DATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FULL_DATE
+      dimension:
+        is_time: true
+      label: Full Date
+      description: The calendar day as a DATE, 2018-07-01 to 2027-06-30. Use it for date-range filters.
+      ai_context:
+        synonyms:
+        - date
+        - day
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "DATE", "logical_type": "date", "semantic_role": "time", "nullable": false,
+          "range": {"min": "2018-07-01", "max": "2027-06-30"}, "classification": {"pii": "none", "sensitivity":
+          "internal"}, "quality_checks": ["not_null"]}'
+    - name: DAY_OF_MONTH
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DAY_OF_MONTH
+      dimension:
+        is_time: false
+      label: Day of Month
+      description: Day number within the month, 1 to 31.
+      ai_context:
+        examples:
+        - '1'
+        - '15'
+        - '31'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(2,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "range": {"min": 1, "max": 31}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null"]}'
+    - name: DAY_OF_WEEK_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DAY_OF_WEEK_NAME
+      dimension:
+        is_time: false
+      label: Day of Week
+      description: Name of the weekday of the day (format not verified in this backfill; not used by the
+        semantic model).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: IS_MONTH_END
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: IS_MONTH_END
+      dimension:
+        is_time: false
+      label: Month End Flag
+      description: 1 on the last day of a calendar month, else 0. Grant activity rows are dated on month
+        ends, so this flag picks out the days that carry grant data. The model exposes it as Month End
+        Flag.
+      ai_context:
+        examples:
+        - '1: Last day of the month'
+        - '0: Any other day'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(1,0)", "logical_type": "boolean", "semantic_role": "flag", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: MONTH_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: MONTH_KEY
+      dimension:
+        is_time: false
+      label: Month Key
+      description: Key of the calendar month (6 digits, sorts chronologically); the Month level key of
+        the Calendar hierarchy.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Calendar", "level": "Month"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: MONTH_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: MONTH_NAME
+      dimension:
+        is_time: false
+      label: Month
+      description: Calendar month as 'YYYY-MM', the Month level name.
+      ai_context:
+        examples:
+        - 2018-07
+        - 2026-10
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(7)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Calendar", "level": "Month"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: MONTH_OF_YEAR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: MONTH_OF_YEAR
+      dimension:
+        is_time: false
+      label: Month of Year
+      description: Calendar month number, 1 = January to 12 = December.
+      ai_context:
+        examples:
+        - '1'
+        - '7'
+        - '12'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(2,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "range": {"min": 1, "max": 12}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null"]}'
+    - name: QUARTER_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: QUARTER_KEY
+      dimension:
+        is_time: false
+      label: Quarter Key
+      description: Key of the calendar quarter (5 digits, sorts chronologically); the Quarter level key
+        of the Calendar hierarchy.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(5,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Calendar", "level": "Quarter"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: QUARTER_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: QUARTER_NAME
+      dimension:
+        is_time: false
+      label: Quarter
+      description: Calendar quarter as 'YYYY Qn'.
+      ai_context:
+        examples:
+        - 2018 Q3
+        - 2026 Q4
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(8)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Calendar", "level": "Quarter"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: QUARTER_OF_YEAR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: QUARTER_OF_YEAR
+      dimension:
+        is_time: false
+      label: Quarter of Year
+      description: Calendar quarter number, 1 to 4.
+      ai_context:
+        examples:
+        - '1'
+        - '4'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(1,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "range": {"min": 1, "max": 4}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null"]}'
+    - name: YEAR_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: YEAR_KEY
+      dimension:
+        is_time: false
+      label: Year Key
+      description: Calendar year as a number, e.g. 2026; key of the Year level.
+      ai_context:
+        examples:
+        - '2018'
+        - '2026'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Calendar", "level": "Year"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: YEAR_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: YEAR_NAME
+      dimension:
+        is_time: false
+      label: Year
+      description: 'Calendar year as text, e.g. ''2026''. Not the reporting year for enrollment: by calendar
+        year the first census is Spring, not the fall census of record.'
+      ai_context:
+        examples:
+        - '2018'
+        - '2026'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(4)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Calendar", "level": "Year"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "glossary_terms": ["Census of Record"], "quality_checks": ["not_null"]}'
+    - name: FISCAL_YEAR_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_YEAR_KEY
+      dimension:
+        is_time: false
+      label: Fiscal Year Key
+      description: Fiscal year as a number, named for the calendar year it ends in (FY2027 = 2026-07-01
+        to 2027-06-30); key of the Fiscal Year level.
+      ai_context:
+        examples:
+        - '2019'
+        - '2027'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Year"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["Fiscal Year"], "quality_checks": ["not_null"]}'
+    - name: FISCAL_YEAR_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_YEAR_NAME
+      dimension:
+        is_time: false
+      label: Fiscal Year
+      description: Fiscal year label 'FYyyyy', 1 July to 30 June, named for the year it ends in. FY2026
+        = 2025-07-01 to 2026-06-30.
+      ai_context:
+        examples:
+        - FY2019
+        - FY2026
+        - FY2027
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(6)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Year"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["Fiscal Year"], "quality_checks": ["not_null"]}'
+    - name: FISCAL_QUARTER_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_QUARTER_KEY
+      dimension:
+        is_time: false
+      label: Fiscal Quarter Key
+      description: Key of the fiscal quarter (5 digits, sorts chronologically).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(5,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Quarter"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: FISCAL_QUARTER_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_QUARTER_NAME
+      dimension:
+        is_time: false
+      label: Fiscal Quarter
+      description: Fiscal quarter as 'FYyyyy Qn'; Q1 is July to September, so FY2027 Q2 is October to
+        December 2026.
+      ai_context:
+        examples:
+        - FY2019 Q1
+        - FY2027 Q2
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Quarter"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: FISCAL_QUARTER_OF_YEAR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_QUARTER_OF_YEAR
+      dimension:
+        is_time: false
+      label: Fiscal Quarter of Year
+      description: Quarter within the fiscal year, 1 = July-September to 4 = April-June.
+      ai_context:
+        examples:
+        - '1'
+        - '4'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(1,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "range": {"min": 1, "max": 4}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null"]}'
+    - name: FISCAL_MONTH_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_MONTH_KEY
+      dimension:
+        is_time: false
+      label: Fiscal Month Key
+      description: Key of the fiscal month (6 digits, sorts chronologically).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Month"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: FISCAL_MONTH_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_MONTH_NAME
+      dimension:
+        is_time: false
+      label: Fiscal Month
+      description: Fiscal month as 'FYyyyy Mnn (Mon yyyy)', e.g. 'FY2027 M04 (Oct 2026)'; M01 is July.
+      ai_context:
+        examples:
+        - FY2019 M01 (Jul 2018)
+        - FY2027 M04 (Oct 2026)
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(24)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Fiscal Calendar", "level": "Fiscal Month"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: FISCAL_MONTH_OF_YEAR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FISCAL_MONTH_OF_YEAR
+      dimension:
+        is_time: false
+      label: Fiscal Month of Year
+      description: Month within the fiscal year, 1 = July to 12 = June.
+      ai_context:
+        examples:
+        - '1'
+        - '12'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(2,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "range": {"min": 1, "max": 12}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null"]}'
+    - name: ACADEMIC_YEAR_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: ACADEMIC_YEAR_KEY
+      dimension:
+        is_time: false
+      label: Academic Year Key
+      description: Academic year as a number (4 digits); key of the Academic Year level. An academic year
+        runs Fall through Summer.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Academic Calendar", "level": "Academic Year"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Academic Year"], "quality_checks":
+          ["not_null"]}'
+    - name: ACADEMIC_YEAR_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: ACADEMIC_YEAR_NAME
+      dimension:
+        is_time: false
+      label: Academic Year
+      description: 'Academic year label ''AYyyyy-yy'', Fall through Summer: AY2026-27 is Fall 2026, Spring
+        2027 and Summer 2027. Its headcount is the fall census. Days 2018-07-01 to 2018-08-15 fall in
+        AY2017-18.'
+      ai_context:
+        examples:
+        - AY2017-18
+        - AY2025-26
+        - AY2026-27
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Academic Calendar", "level": "Academic Year"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Academic Year"], "quality_checks":
+          ["not_null"]}'
+    - name: TERM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TERM_KEY
+      dimension:
+        is_time: false
+      label: Term Key
+      description: Key of the academic term (6 digits, sorts chronologically); key of the Term level.
+        FACT_ENROLLMENT_CENSUS.TERM_KEY carries the same key.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Academic Calendar", "level": "Term"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Term"], "quality_checks": ["not_null"]}'
+    - name: TERM_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TERM_NAME
+      dimension:
+        is_time: false
+      label: Term
+      description: Academic term as 'Fall yyyy', 'Spring yyyy' or 'Summer yyyy'. Every day belongs to
+        one term. Enrollment is a census per term; the fall term is the census of record.
+      ai_context:
+        examples:
+        - Summer 2018
+        - Fall 2025
+        - Spring 2026
+        - Fall 2026
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(12)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Academic Calendar", "level": "Term"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["Term"], "quality_checks": ["not_null"]}'
+    - name: TERM_OF_YEAR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TERM_OF_YEAR
+      dimension:
+        is_time: false
+      label: Term of Year
+      description: 'Order of the term within a calendar year: 1 = Spring, 2 = Summer, 3 = Fall.'
+      ai_context:
+        examples:
+        - '1: Spring'
+        - '2: Summer'
+        - '3: Fall'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(1,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: TERM_TYPE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TERM_TYPE
+      dimension:
+        is_time: false
+      label: Term Type
+      description: 'Fall, Spring or Summer. Fall is the census of record: a year''s headcount is its fall
+        census.'
+      ai_context:
+        examples:
+        - 'Fall: 16 Aug to 31 Dec; census 15 Sep; the census of record'
+        - 'Spring: 1 Jan to 15 May; census 1 Feb'
+        - 'Summer: 16 May to 15 Aug; census 15 Jun'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(6)", "logical_type": "category", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Term",
+          "Census of Record"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: PRIOR_YEAR_QUARTER_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_YEAR_QUARTER_KEY
+      dimension:
+        is_time: false
+      label: Prior Year Quarter Key
+      description: QUARTER_KEY of the same calendar quarter one year earlier; drives prior-year comparisons
+        at Quarter.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(5,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PRIOR_YEAR_MONTH_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_YEAR_MONTH_KEY
+      dimension:
+        is_time: false
+      label: Prior Year Month Key
+      description: MONTH_KEY of the same calendar month one year earlier.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PRIOR_YEAR_DATE_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_YEAR_DATE_KEY
+      dimension:
+        is_time: false
+      label: Prior Year Date Key
+      description: DATE_KEY of the same day one year earlier. Not used by the model (facts are term- or
+        month-grain).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PRIOR_FISCAL_YEAR_QUARTER_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_FISCAL_YEAR_QUARTER_KEY
+      dimension:
+        is_time: false
+      label: Prior Fiscal Year Quarter Key
+      description: FISCAL_QUARTER_KEY of the same fiscal quarter one fiscal year earlier.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(5,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PRIOR_FISCAL_YEAR_MONTH_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_FISCAL_YEAR_MONTH_KEY
+      dimension:
+        is_time: false
+      label: Prior Fiscal Year Month Key
+      description: FISCAL_MONTH_KEY of the same fiscal month one fiscal year earlier; drives Grant Expenditures
+        Prior Fiscal Year by month.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PRIOR_YEAR_TERM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PRIOR_YEAR_TERM_KEY
+      dimension:
+        is_time: false
+      label: Prior Year Term Key
+      description: TERM_KEY of the same term one academic year earlier (Fall 2026 -> Fall 2025); drives
+        Census Headcount Prior Year and the fall-over-fall growth metrics.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Term"], "quality_checks": ["not_null"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Date (three calendars)", "role": "dimension", "scd_type": 0, "grain": "one row
+        per calendar day, 2018-07-01 to 2027-06-30", "row_count": 3287, "time_column": "FULL_DATE", "refresh_cadence":
+        "static (conformed calendar generated once)", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_DATE
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Generated calendar table: one row per day with
+        academic, fiscal and calendar attributes and prior-year keys."}, "tags": ["dimension", "calendar",
+        "role-free"]}'
+  - name: DIM_CAMPUS
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CAMPUS
+    primary_key:
+    - CAMPUS_KEY
+    description: 'The university''s three campuses: the residential flagship main campus, an urban commuter
+      campus downtown and a regional campus. Three rows; enrollment and retention cohorts join on CAMPUS_KEY,
+      grant activity does not carry a campus. Grain: one row per campus.'
+    ai_context:
+      instructions: 'Splits headcount and retention by campus, the standard ''by campus'' table in BI
+        tools. Grant activity has no campus: Sponsored Research metrics are empty by campus.'
+      synonyms:
+      - campus
+      - site
+      - location
+      examples:
+      - Fall 2026 headcount by campus
+    fields:
+    - name: CAMPUS_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_KEY
+      dimension:
+        is_time: false
+      label: Campus Key
+      description: Surrogate key of the campus; joined from FACT_ENROLLMENT_CENSUS.CAMPUS_KEY and FACT_RETENTION_COHORT.CAMPUS_KEY.
+        Key of the Campus level (sorted by this key).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Campus", "level": "Campus"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: CAMPUS_CODE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_CODE
+      dimension:
+        is_time: false
+      label: Campus Code
+      description: Short code of the campus (the model's Campus Code attribute).
+      ai_context:
+        examples:
+        - 'MAIN: Main (residential flagship) campus'
+        - 'DT: Downtown (urban commuter) campus'
+        - 'NS: Northshore (regional) campus'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(4)", "logical_type": "category", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: CAMPUS_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_NAME
+      dimension:
+        is_time: false
+      label: Campus
+      description: 'Campus name, the display name of the Campus level. Fall 2026 census: main campus 26,318,
+        downtown 8,982, Northshore 3,476.'
+      ai_context:
+        examples:
+        - 'Harborview Main Campus: Residential flagship (code MAIN)'
+        - 'Harbor Downtown Campus: Urban commuter campus (code DT)'
+        - 'Northshore Campus: Regional campus (code NS)'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(40)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Campus", "level": "Campus"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["Campus"], "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: CAMPUS_TYPE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_TYPE
+      dimension:
+        is_time: false
+      label: Campus Type
+      description: Kind of campus (the model's Campus Type attribute).
+      ai_context:
+        examples:
+        - 'Residential flagship: Main campus'
+        - 'Urban commuter: Downtown campus'
+        - 'Regional: Northshore campus'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(30)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null", "accepted_values"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Campus", "role": "dimension", "scd_type": 1, "grain": "one row per campus", "row_count":
+        3, "refresh_cadence": "static", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CAMPUS
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Fixed list of three fictional campuses."}, "tags":
+        ["dimension"]}'
+  - name: DIM_PROGRAM
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_PROGRAM
+    primary_key:
+    - PROGRAM_KEY
+    description: 'Degree programs (57 per the repo documentation) in eight colleges and schools, forming
+      the College > Program hierarchy. DEGREE_LEVEL marks each program Undergraduate or Graduate. Enrollment
+      joins at Program on PROGRAM_KEY; the retention and grant facts carry only the college name and join
+      at the College level. Grain: one row per degree program.'
+    ai_context:
+      instructions: Answers which colleges and programs are growing or shrinking, and where research money
+        goes by college. COLLEGE_NAME is not unique here (one row per program), so joining a fact's COLLEGE_NAME
+        to this table fans out; aggregate to college first.
+      synonyms:
+      - program
+      - programme
+      - major
+      - degree
+      - college
+      - school
+      examples:
+      - Which colleges are growing fall over fall?
+      - Which programmes are growing fastest?
+    fields:
+    - name: PROGRAM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PROGRAM_KEY
+      dimension:
+        is_time: false
+      label: Program Key
+      description: Surrogate key of the program; joined from FACT_ENROLLMENT_CENSUS.PROGRAM_KEY. Key of
+        the Program level.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Program", "level": "Program"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: PROGRAM_CODE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PROGRAM_CODE
+      dimension:
+        is_time: false
+      label: Program Code
+      description: 'Program code: the two-letter college code plus a number, e.g. ''AS101''. Sort order
+        of the Program level.'
+      ai_context:
+        examples:
+        - AS101
+        - AS105
+        - CS101
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(6)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: PROGRAM_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PROGRAM_NAME
+      dimension:
+        is_time: false
+      label: Program
+      description: 'Degree program name, the display name of the Program level. Fall 2026 fastest growers:
+        Health Information Management +15.5%, MS Computer Science +12.6%, Data Science +11.1%.'
+      ai_context:
+        examples:
+        - Biology
+        - Psychology
+        - Data Science
+        - MS Computer Science
+        - Health Information Management
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "name", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Program", "level": "Program"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "glossary_terms": ["Program"], "quality_checks": ["not_null"], "values_complete":
+          false}'
+    - name: COLLEGE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_NAME
+      dimension:
+        is_time: false
+      label: College
+      description: College or school that owns the program; the College level (keyed and sorted by this
+        name). The retention and grant facts join here by name.
+      ai_context:
+        examples:
+        - 'College of Arts & Sciences: College code AS'
+        - 'School of Business: College code BU'
+        - 'School of Computing & Data Science: College code CS'
+        - 'College of Education: College code ED'
+        - 'College of Engineering: College code EN'
+        - 'College of Fine Arts: College code FA'
+        - 'School of Nursing & Health Sciences: College code NH'
+        - 'School of Public Policy: College code PP'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Program", "level": "College"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["College"], "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: COLLEGE_CODE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_CODE
+      dimension:
+        is_time: false
+      label: College Code
+      description: Two-letter code of the college; also the prefix of PROGRAM_CODE.
+      ai_context:
+        examples:
+        - 'AS: College of Arts & Sciences'
+        - 'BU: School of Business'
+        - 'CS: School of Computing & Data Science'
+        - 'ED: College of Education'
+        - 'EN: College of Engineering'
+        - 'FA: College of Fine Arts'
+        - 'NH: School of Nursing & Health Sciences'
+        - 'PP: School of Public Policy'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(2)", "logical_type": "category", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "accepted_values"]}'
+    - name: DEGREE_LEVEL
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DEGREE_LEVEL
+      dimension:
+        is_time: false
+      label: Degree Level
+      description: Whether the program is undergraduate or graduate. Same values as DIM_CLASSIFICATION.STUDENT_LEVEL
+        but a property of the program, not the student.
+      ai_context:
+        examples:
+        - 'Undergraduate: Bachelor''s program'
+        - 'Graduate: Master''s or doctoral program'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(15)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null", "accepted_values"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Program", "role": "dimension", "scd_type": 1, "grain": "one row per degree program",
+        "row_count": 57, "refresh_cadence": "static", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_PROGRAM
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Fixed list of fictional programs."}, "tags": ["dimension"]}'
+  - name: DIM_CLASSIFICATION
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CLASSIFICATION
+    primary_key:
+    - CLASSIFICATION_KEY
+    description: 'Six class standings under two student levels: Undergraduate (Freshman, Sophomore, Junior,
+      Senior) and Graduate (Master''s, Doctoral). Enrollment joins on CLASSIFICATION_KEY; the other facts
+      do not carry it. Grain: one row per class standing.'
+    ai_context:
+      instructions: Splits headcount and FTE into undergraduate and graduate, which also sets the FTE
+        divisor (15 or 12 credit hours). Enrollment only.
+      synonyms:
+      - student level
+      - class standing
+      - classification
+      examples:
+      - Fall 2026 undergraduate and graduate headcount
+    fields:
+    - name: CLASSIFICATION_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CLASSIFICATION_KEY
+      dimension:
+        is_time: false
+      label: Classification Key
+      description: Surrogate key of the class standing; joined from FACT_ENROLLMENT_CENSUS.CLASSIFICATION_KEY.
+        Key and sort of the Classification level.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Student Level", "level": "Classification"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: STUDENT_LEVEL
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: STUDENT_LEVEL
+      dimension:
+        is_time: false
+      label: Student Level
+      description: 'Undergraduate or Graduate, the top level of the Student Level hierarchy. Fall 2026:
+        32,602 undergraduates and 6,174 graduates.'
+      ai_context:
+        examples:
+        - 'Undergraduate: Freshman to Senior; FTE = credit hours / 15'
+        - 'Graduate: Master''s and Doctoral; FTE = credit hours / 12'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(15)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Student Level", "level": "Student Level"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Student Level"], "quality_checks":
+          ["not_null", "accepted_values"]}'
+    - name: CLASSIFICATION
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CLASSIFICATION
+      dimension:
+        is_time: false
+      label: Classification
+      description: Class standing of the student.
+      ai_context:
+        examples:
+        - 'Freshman: Undergraduate, first year'
+        - 'Sophomore: Undergraduate, second year'
+        - 'Junior: Undergraduate, third year'
+        - 'Senior: Undergraduate, fourth year+'
+        - 'Master''s: Graduate, master''s'
+        - 'Doctoral: Graduate, doctoral'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(12)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Student Level", "level": "Classification"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Student Level"], "quality_checks":
+          ["not_null", "accepted_values"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Student Level and Classification", "role": "dimension", "scd_type": 0, "grain":
+        "one row per class standing", "row_count": 6, "refresh_cadence": "static", "lineage": {"source_file":
+        "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_CLASSIFICATION (no CSV in this bundle)",
+        "generator": "harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this
+        bundle)", "method": "Fixed list."}, "tags": ["dimension"]}'
+  - name: DIM_RESIDENCY
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_RESIDENCY
+    primary_key:
+    - RESIDENCY_KEY
+    description: 'Tuition residency status: In-State, Out-of-State or International. It drives the tuition
+      rate and joins to enrollment and retention cohorts on RESIDENCY_KEY. Grain: one row per tuition
+      residency status.'
+    ai_context:
+      instructions: Tracks international enrollment and its tuition effect; splits graduation rates. Grant
+        activity has no residency.
+      synonyms:
+      - residency
+      - tuition status
+      - domicile
+      examples:
+      - How is international enrollment doing?
+    fields:
+    - name: RESIDENCY_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: RESIDENCY_KEY
+      dimension:
+        is_time: false
+      label: Residency Key
+      description: Surrogate key of the residency status; joined from FACT_ENROLLMENT_CENSUS.RESIDENCY_KEY
+        and FACT_RETENTION_COHORT.RESIDENCY_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Residency", "level": "Residency"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: RESIDENCY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: RESIDENCY
+      dimension:
+        is_time: false
+      label: Residency
+      description: 'Tuition residency status. Fall 2026 tuition per credit hour: In-State $496.34, Out-of-State
+        $1,324.04, International $1,464.96.'
+      ai_context:
+        examples:
+        - 'In-State: State resident rate'
+        - 'Out-of-State: Domestic non-resident rate'
+        - 'International: International student rate'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(15)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Residency", "level": "Residency"}, "classification":
+          {"pii": "indirect", "sensitivity": "internal"}, "glossary_terms": ["Residency"], "quality_checks":
+          ["not_null", "accepted_values"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Residency", "role": "dimension", "scd_type": 0, "grain": "one row per tuition
+        residency status", "row_count": 3, "refresh_cadence": "static", "lineage": {"source_file": "Snowflake
+        HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_RESIDENCY (no CSV in this bundle)", "generator": "harborview-university/data/generate.py,
+        seed 42 (not in the SML repo; not in this bundle)", "method": "Fixed list."}, "tags": ["dimension"]}'
+  - name: DIM_AWARD
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD
+    primary_key:
+    - AWARD_KEY
+    description: 'Sponsored research awards (120 per the repo documentation) with sponsor, holding college,
+      start and end dates, total award amount and the negotiated indirect cost rate. It is in the warehouse
+      but NOT in the semantic model: the model reads award and sponsor attributes from DIM_AWARD_PERIOD,
+      which carries them flattened per budget period. Grain: one row per sponsored award.'
+    ai_context:
+      instructions: Award-level reference data (lifetime amount, indirect cost rate) that the period-level
+        table does not carry. Not in the AtScale model. SPONSOR_KEY has no sponsor table.
+      synonyms:
+      - award
+      - grant
+      - sponsored project
+      examples:
+      - What is the total amount and indirect cost rate of award HSU-1042?
+    fields:
+    - name: AWARD_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_KEY
+      dimension:
+        is_time: false
+      label: Award Key
+      description: Surrogate key of the award; joined from DIM_AWARD_PERIOD.AWARD_KEY and FACT_GRANT_ACTIVITY.AWARD_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "unique"]}'
+    - name: AWARD_NUMBER
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_NUMBER
+      dimension:
+        is_time: false
+      label: Award Number
+      description: University award number 'HSU-nnnn', unique per award.
+      ai_context:
+        examples:
+        - HSU-1001
+        - HSU-1042
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Sponsored Award"], "quality_checks": ["not_null"]}'
+    - name: AWARD_TITLE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_TITLE
+      dimension:
+        is_time: false
+      label: Award Title
+      description: Title of the funded project (fictional).
+      ai_context:
+        examples:
+        - Autonomous Systems Study
+        - Coastal Resilience Initiative
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(60)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: SPONSOR_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: SPONSOR_KEY
+      dimension:
+        is_time: false
+      label: Sponsor Key
+      description: Key of the sponsor. There is no sponsor table; use SPONSOR_NAME.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks":
+          ["not_null"]}'
+    - name: SPONSOR_TYPE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: SPONSOR_TYPE
+      dimension:
+        is_time: false
+      label: Sponsor Type
+      description: Kind of sponsor funding the award.
+      ai_context:
+        examples:
+        - 'Federal: Federal agency sponsor; about 90% of FY2026 spend'
+        - 'State: State agency sponsor'
+        - 'Foundation: Private foundation sponsor'
+        - 'Industry: Company sponsor'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(12)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Sponsor Type"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: SPONSOR_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: SPONSOR_NAME
+      dimension:
+        is_time: false
+      label: Sponsor
+      description: Sponsoring agency, foundation or company (fictional). The eleven example values are
+        the sponsors with grant spend, as returned by the AtScale model on demo2 on 2026-11-26; sponsors
+        with no activity rows may exist, so the list is not complete.
+      ai_context:
+        examples:
+        - Federal Science Agency
+        - Federal Health Agency
+        - Federal Energy Agency
+        - Federal Defense Research Agency
+        - Federal Education Agency
+        - State Higher Education Agency
+        - State Health Department
+        - Harbor Community Foundation
+        - National Science Foundation Trust
+        - Industry Partner A
+        - Industry Partner B
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(40)", "logical_type": "name", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"],
+          "values_complete": false}'
+    - name: COLLEGE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_NAME
+      dimension:
+        is_time: false
+      label: Award College
+      description: College holding the award; same values as DIM_PROGRAM.COLLEGE_NAME.
+      ai_context:
+        examples:
+        - 'College of Arts & Sciences: College code AS'
+        - 'School of Business: College code BU'
+        - 'School of Computing & Data Science: College code CS'
+        - 'College of Education: College code ED'
+        - 'College of Engineering: College code EN'
+        - 'College of Fine Arts: College code FA'
+        - 'School of Nursing & Health Sciences: College code NH'
+        - 'School of Public Policy: College code PP'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["College"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: AWARD_START_DATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_START_DATE
+      dimension:
+        is_time: true
+      label: Award Start Date
+      description: First day of the award. Budget periods run in twelve-month years from this date.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "DATE", "logical_type": "date", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Award
+          Period"], "quality_checks": ["not_null"]}'
+    - name: AWARD_END_DATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_END_DATE
+      dimension:
+        is_time: true
+      label: Award End Date
+      description: Last day of the award (end of its final budget period).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "DATE", "logical_type": "date", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: TOTAL_AWARD_AMOUNT
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TOTAL_AWARD_AMOUNT
+      label: Total Award Amount
+      description: Lifetime amount of the award across all its budget periods, in USD. Sum across awards
+        is valid; never add it to grant fact rows (it is per award, not per month).
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "quality_checks": ["not_null"]}'
+    - name: INDIRECT_COST_RATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: INDIRECT_COST_RATE
+      label: Indirect Cost Rate (negotiated)
+      description: Negotiated facilities-and-administrative rate of the award as a fraction (NUMBER(5,3),
+        e.g. 0.550). Never sum it; compare with the realised rate SUM(INDIRECT_COST) / SUM(DIRECT_COST).
+      ai_context:
+        instructions: Aggregate with none, non-additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(5,3)", "logical_type": "ratio", "semantic_role": "measure", "aggregation":
+          "none", "additivity": "non_additive", "nullable": false, "classification": {"pii": "none", "sensitivity":
+          "internal"}, "glossary_terms": ["Indirect Cost Rate"], "quality_checks": ["not_null"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Sponsored Award", "role": "dimension", "scd_type": 1, "grain": "one row per sponsored
+        award", "row_count": 120, "refresh_cadence": "static", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Synthetic awards with fictional sponsors."}, "tags":
+        ["dimension", "not-in-model"]}'
+  - name: DIM_AWARD_PERIOD
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD_PERIOD
+    primary_key:
+    - AWARD_PERIOD_KEY
+    description: 'One row per twelve-month budget period of a sponsored award (432 per the repo documentation),
+      flattened with its award and sponsor so it forms the Sponsor Type > Sponsor > Award > Award Period
+      hierarchy. Periods run from the award''s own start date on the sponsor''s calendar, not the university''s
+      fiscal year: award HSU-1042 Year 2 is 2025-09-01 to 2026-08-31, which overlaps FY2026 and FY2027.
+      Periods can lie in the future (up to 2028). Grain: one row per award budget period (award year).'
+    ai_context:
+      instructions: Answers 'how much of this award year's budget is spent' on the sponsor's calendar,
+        which a fiscal-year query cannot. Award and sponsor columns repeat DIM_AWARD; they are denormalised
+        copies.
+      synonyms:
+      - award period
+      - budget period
+      - award year
+      - grant year
+      examples:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+    fields:
+    - name: AWARD_PERIOD_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_PERIOD_KEY
+      dimension:
+        is_time: false
+      label: Award Period Key
+      description: Surrogate key of the budget period; joined from FACT_GRANT_ACTIVITY.AWARD_PERIOD_KEY.
+        Key of the Award Period level.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(7,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "hierarchy": {"name": "Award", "level": "Award Period"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null", "unique"]}'
+    - name: AWARD_PERIOD_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_PERIOD_NAME
+      dimension:
+        is_time: false
+      label: Award Period
+      description: Display name 'HSU-nnnn Year n (start to end)', the Award Period level name.
+      ai_context:
+        examples:
+        - HSU-1042 Year 2 (2025-09-01 to 2026-08-31)
+        - HSU-1001 Year 1 (2026-01-01 to 2026-12-31)
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(60)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Award", "level": "Award Period"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "glossary_terms": ["Award Period"], "quality_checks": ["not_null"]}'
+    - name: AWARD_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_KEY
+      dimension:
+        is_time: false
+      label: Award Key
+      description: Key of the award this period belongs to; joins to DIM_AWARD.AWARD_KEY. Key of the Award
+        level.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_AWARD", "column": "AWARD_KEY"}, "hierarchy":
+          {"name": "Award", "level": "Award"}, "classification": {"pii": "none", "sensitivity": "internal"},
+          "quality_checks": ["not_null", "relationships"]}'
+    - name: AWARD_NUMBER
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_NUMBER
+      dimension:
+        is_time: false
+      label: Award Number
+      description: Award number 'HSU-nnnn'; sort order of the Award level and the usual filter for one
+        award.
+      ai_context:
+        examples:
+        - HSU-1001
+        - HSU-1042
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(10)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Sponsored Award"], "quality_checks": ["not_null"]}'
+    - name: AWARD_TITLE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_TITLE
+      dimension:
+        is_time: false
+      label: Award Title
+      description: Title of the award (fictional).
+      ai_context:
+        examples:
+        - Autonomous Systems Study
+        - Battery Materials Study
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(60)", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: SPONSOR_TYPE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: SPONSOR_TYPE
+      dimension:
+        is_time: false
+      label: Sponsor Type
+      description: Kind of sponsor; top level of the Award hierarchy.
+      ai_context:
+        examples:
+        - 'Federal: Federal agency sponsor; about 90% of FY2026 spend'
+        - 'State: State agency sponsor'
+        - 'Foundation: Private foundation sponsor'
+        - 'Industry: Company sponsor'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(12)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "hierarchy": {"name": "Award", "level": "Sponsor Type"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Sponsor Type"], "quality_checks":
+          ["not_null", "accepted_values"]}'
+    - name: SPONSOR_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: SPONSOR_NAME
+      dimension:
+        is_time: false
+      label: Sponsor
+      description: Sponsoring agency, foundation or company (fictional); the Sponsor level. The eleven
+        example values are the sponsors with grant spend, as returned by the AtScale model on demo2 on
+        2026-11-26; sponsors with no activity rows may exist, so the list is not complete.
+      ai_context:
+        examples:
+        - Federal Science Agency
+        - Federal Health Agency
+        - Federal Energy Agency
+        - Federal Defense Research Agency
+        - Federal Education Agency
+        - State Higher Education Agency
+        - State Health Department
+        - Harbor Community Foundation
+        - National Science Foundation Trust
+        - Industry Partner A
+        - Industry Partner B
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(40)", "logical_type": "name", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Award", "level": "Sponsor"}, "classification": {"pii": "none",
+          "sensitivity": "internal"}, "quality_checks": ["not_null"], "values_complete": false}'
+    - name: COLLEGE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_NAME
+      dimension:
+        is_time: false
+      label: Award College
+      description: College holding the award (the model's Award College attribute); same values as the
+        Program Dimension's College.
+      ai_context:
+        examples:
+        - 'College of Arts & Sciences: College code AS'
+        - 'School of Business: College code BU'
+        - 'School of Computing & Data Science: College code CS'
+        - 'College of Education: College code ED'
+        - 'College of Engineering: College code EN'
+        - 'College of Fine Arts: College code FA'
+        - 'School of Nursing & Health Sciences: College code NH'
+        - 'School of Public Policy: College code PP'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["College"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: PERIOD_NUMBER
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PERIOD_NUMBER
+      dimension:
+        is_time: false
+      label: Period Number
+      description: 'Budget year of the award: 1, 2, 3 ...'
+      ai_context:
+        examples:
+        - '1'
+        - '2'
+        - '3'
+        - '4'
+        - '5'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(2,0)", "logical_type": "integer", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null"]}'
+    - name: PERIOD_START_DATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PERIOD_START_DATE
+      dimension:
+        is_time: true
+      label: Period Start Date
+      description: First day of the budget period.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "DATE", "logical_type": "date", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Award
+          Period"], "quality_checks": ["not_null"]}'
+    - name: PERIOD_END_DATE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PERIOD_END_DATE
+      dimension:
+        is_time: true
+      label: Period End Date
+      description: Last day of the budget period.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "DATE", "logical_type": "date", "semantic_role": "attribute", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Award
+          Period"], "quality_checks": ["not_null"]}'
+    - name: PERIOD_BUDGET
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PERIOD_BUDGET
+      label: Period Budget
+      description: 'Budget of the period in USD (HSU-1042 Year 2: $1,400,000). Sum across periods is valid.
+        The fact carries the same amount as AWARD_PERIOD_BUDGET (once) and PERIOD_BUDGET_ALLOTMENT (spread
+        monthly).'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Award
+          Period Budget"], "quality_checks": ["not_null"]}'
+    - name: AWARD_LABEL
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_NUMBER || ' ' || AWARD_TITLE
+      dimension:
+        is_time: false
+      label: Award
+      description: 'Award number and title, e.g. ''HSU-1042 Autonomous Systems Study'': the Award level''s
+        display name. An SML calculated column, not stored in the table.'
+      ai_context:
+        examples:
+        - HSU-1042 Autonomous Systems Study
+        - HSU-1001 Coastal Resilience Initiative
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR", "logical_type": "text", "semantic_role": "attribute", "nullable":
+          false, "hierarchy": {"name": "Award", "level": "Award"}, "classification": {"pii": "none", "sensitivity":
+          "internal"}, "derivation": "Concatenation of AWARD_NUMBER, a space and AWARD_TITLE, computed
+          by the semantic model.", "derived": true}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Award Budget Period", "role": "dimension", "scd_type": 1, "grain": "one row per
+        award budget period (award year)", "row_count": 432, "refresh_cadence": "static", "lineage": {"source_file":
+        "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.DIM_AWARD_PERIOD (no CSV in this bundle)", "generator":
+        "harborview-university/data/generate.py, seed 42 (not in the SML repo; not in this bundle)", "method":
+        "Each synthetic award split into twelve-month periods from its start date."}, "tags": ["dimension"]}'
+  - name: FACT_ENROLLMENT_CENSUS
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_ENROLLMENT_CENSUS
+    primary_key:
+    - ENROLLMENT_KEY
+    unique_keys:
+    - - DATE_KEY
+      - CAMPUS_KEY
+      - PROGRAM_KEY
+      - CLASSIFICATION_KEY
+      - RESIDENCY_KEY
+    description: 'Census-day enrollment for every term from Fall 2022 to Fall 2026 (12,636 rows per the
+      repo documentation), by campus, program, classification and residency. HEADCOUNT and FTE are SNAPSHOTS
+      on the census day and must never be summed across terms: the year''s headcount is the fall census.
+      CREDIT_HOURS and TUITION_REVENUE are additive across terms. DATE_KEY is the term''s census day (15
+      Sep, 1 Feb, 15 Jun). Grain: one row per term census x campus x program x classification x residency.'
+    ai_context:
+      instructions: 'The governed source of headcount, FTE, credit hours and tuition: ''how many students
+        do we have'', by campus, college, program, level and residency. No course sections, admissions
+        or financial aid. Summer censuses are small (Summer 2026: 11,379) and are not a year''s headcount.'
+      synonyms:
+      - enrollment
+      - census
+      - headcount
+      - registrations
+      examples:
+      - How many students are enrolled this fall?
+      - Fall 2026 headcount by campus
+      - Which colleges are growing fall over fall?
+    fields:
+    - name: ENROLLMENT_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: ENROLLMENT_KEY
+      dimension:
+        is_time: false
+      label: Enrollment Key
+      description: Surrogate key of the census row.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(10,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "unique"]}'
+    - name: DATE_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DATE_KEY
+      dimension:
+        is_time: true
+      label: Census Date Key
+      description: Census day of the term the row counts; joins to DIM_DATE.DATE_KEY, which places it
+        in a term, academic year, fiscal year and calendar year. This is the trigger of the headcount/FTE
+        snapshot logic.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "date", "semantic_role": "foreign_key", "nullable":
+          false, "references": {"table": "DIM_DATE", "column": "DATE_KEY"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["Census Day"], "quality_checks": ["not_null",
+          "relationships"]}'
+    - name: TERM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TERM_KEY
+      dimension:
+        is_time: false
+      label: Term Key
+      description: Key of the term counted, the same value as DIM_DATE.TERM_KEY on the census day. The
+        model does not use it (it joins through DATE_KEY); filter on DIM_DATE.TERM_NAME via DATE_KEY instead.
+      ai_context:
+        instructions: Joining TERM_KEY to DIM_DATE.TERM_KEY matches every day of the term (about 90-140
+          rows) and multiplies sums. Join DATE_KEY instead.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Term"], "quality_checks": ["not_null"]}'
+    - name: CAMPUS_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_KEY
+      dimension:
+        is_time: false
+      label: Campus Key
+      description: Campus of the students; joins to DIM_CAMPUS.CAMPUS_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_CAMPUS", "column": "CAMPUS_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: PROGRAM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PROGRAM_KEY
+      dimension:
+        is_time: false
+      label: Program Key
+      description: Program of the students; joins to DIM_PROGRAM.PROGRAM_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_PROGRAM", "column": "PROGRAM_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: CLASSIFICATION_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CLASSIFICATION_KEY
+      dimension:
+        is_time: false
+      label: Classification Key
+      description: Class standing of the students; joins to DIM_CLASSIFICATION.CLASSIFICATION_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_CLASSIFICATION", "column": "CLASSIFICATION_KEY"},
+          "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "relationships"]}'
+    - name: RESIDENCY_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: RESIDENCY_KEY
+      dimension:
+        is_time: false
+      label: Residency Key
+      description: Tuition residency of the students; joins to DIM_RESIDENCY.RESIDENCY_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_RESIDENCY", "column": "RESIDENCY_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: HEADCOUNT
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: HEADCOUNT
+      label: Census Headcount
+      description: 'Students enrolled on the term''s census day in this segment. A snapshot: sum it across
+        campuses, programs, classifications and residencies within ONE term, never across terms. Fall
+        2026 total: 38,776.'
+      ai_context:
+        instructions: Aggregate with sum, semi-additive. Summing Spring, Summer and Fall 2026 gives 85,687,
+          more than double the 38,776 students.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "semi_additive", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Census
+          Headcount", "Census Day"], "quality_checks": ["not_null"]}'
+    - name: CREDIT_HOURS
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CREDIT_HOURS
+      label: Credit Hours
+      description: 'Student credit hours enrolled on the census day in this segment. Additive across terms
+        and segments. Fall 2026: 516,929.5.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(12,1)", "logical_type": "decimal", "semantic_role": "measure", "unit":
+          "credit hours", "format": "#,##0.0", "aggregation": "sum", "additivity": "additive", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Credit
+          Hour"], "quality_checks": ["not_null"]}'
+    - name: FTE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FTE
+      label: Census FTE
+      description: 'Full-time-equivalent students: credit hours / 15 for undergraduates or / 12 for graduates,
+        stored per row rounded to 0.1. A snapshot like HEADCOUNT: one term at a time. Fall 2026: 35,379.8.'
+      ai_context:
+        instructions: 'Aggregate with sum, semi-additive. Recomputing FTE from summed credit hours differs
+          slightly from SUM(FTE) because of per-row rounding (Fall 2026 graduate: 55,105.3 / 12 = 4,592.1
+          vs 4,592.3 stored).'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(10,1)", "logical_type": "decimal", "semantic_role": "measure", "unit":
+          "FTE", "format": "#,##0.0", "aggregation": "sum", "additivity": "semi_additive", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["FTE"],
+          "quality_checks": ["not_null"], "derivation": "CREDIT_HOURS / 15 (Undergraduate) or / 12 (Graduate),
+          per row, rounded to one decimal."}'
+    - name: TUITION_REVENUE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: TUITION_REVENUE
+      label: Tuition Revenue
+      description: 'Tuition charged for the census enrollment: credit hours x the residency tuition rate,
+        in USD. Additive across terms. Fall 2026: $392,884,569.15.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Tuition
+          Revenue"], "quality_checks": ["not_null"], "derivation": "CREDIT_HOURS x the per-credit-hour
+          rate for the row''s residency."}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Enrollment Census", "role": "fact", "fact_type": "periodic_snapshot", "grain":
+        "one row per term census x campus x program x classification x residency", "row_count": 12636,
+        "time_column": "DATE_KEY", "refresh_cadence": "per term census (simulated); latest Fall 2026 (census
+        2026-09-15)", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_ENROLLMENT_CENSUS
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Synthetic census counts per term and segment; tuition
+        = credit hours x the residency rate; FTE from credit hours by student level."}, "tags": ["fact",
+        "snapshot", "enrollment"]}'
+  - name: FACT_RETENTION_COHORT
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_RETENTION_COHORT
+    primary_key:
+    - COHORT_KEY
+    unique_keys:
+    - - DATE_KEY
+      - CAMPUS_KEY
+      - COLLEGE_NAME
+      - RESIDENCY_KEY
+    description: 'Entering fall cohorts Fall 2018 to Fall 2025 (501 rows per the repo documentation) by
+      campus, college and residency, with the first-time full-time (FTFT) cohort size, all new first-years,
+      those retained to the second fall and those graduating within four and six years. Graduation counts
+      are only populated for cohorts old enough to observe them (Fall 2022 and earlier for four years,
+      Fall 2020 and earlier for six), and COHORT_*_OBSERVABLE carries the matching denominator (zero otherwise).
+      DATE_KEY is the cohort''s fall census day; the table carries the college name, not a program. Grain:
+      one row per entering fall cohort x campus x college x residency.'
+    ai_context:
+      instructions: 'Governed retention and graduation rates on the IPEDS definition: retained or graduated
+        divided by the FTFT cohort, never by all new first-years. College, not program: retention metrics
+        are empty by Program. Graduation counts for unobservable cohorts are 0, not NULL, with a 0 denominator,
+        so rates are empty rather than wrong.'
+      synonyms:
+      - cohort
+      - retention
+      - graduation
+      - persistence
+      examples:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+      - What is the six-year graduation rate for the Fall 2020 cohort?
+    fields:
+    - name: COHORT_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COHORT_KEY
+      dimension:
+        is_time: false
+      label: Cohort Key
+      description: Surrogate key of the cohort row.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(10,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "unique"]}'
+    - name: DATE_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DATE_KEY
+      dimension:
+        is_time: true
+      label: Cohort Census Date Key
+      description: Fall census day of the entering cohort (e.g. 2025-09-15 for the Fall 2025 cohort);
+        joins to DIM_DATE.DATE_KEY, so the Term level names the cohort.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "date", "semantic_role": "foreign_key", "nullable":
+          false, "references": {"table": "DIM_DATE", "column": "DATE_KEY"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "glossary_terms": ["FTFT Cohort"], "quality_checks": ["not_null",
+          "relationships"]}'
+    - name: COHORT_TERM_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COHORT_TERM_KEY
+      dimension:
+        is_time: false
+      label: Cohort Term Key
+      description: TERM_KEY of the entering fall term. Not used by the model; filter the cohort through
+        DATE_KEY and DIM_DATE.TERM_NAME.
+      ai_context:
+        instructions: Joining it to DIM_DATE.TERM_KEY fans out to every day of the term.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "identifier", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["Term"], "quality_checks": ["not_null"]}'
+    - name: CAMPUS_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: CAMPUS_KEY
+      dimension:
+        is_time: false
+      label: Campus Key
+      description: Campus of the cohort; joins to DIM_CAMPUS.CAMPUS_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_CAMPUS", "column": "CAMPUS_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: COLLEGE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_NAME
+      dimension:
+        is_time: false
+      label: College
+      description: College of the cohort members, by name. The model joins it to the College level of
+        the Program Dimension; it is not unique in DIM_PROGRAM, so in SQL group by this column directly
+        instead of joining.
+      ai_context:
+        examples:
+        - 'College of Arts & Sciences: College code AS'
+        - 'School of Business: College code BU'
+        - 'School of Computing & Data Science: College code CS'
+        - 'College of Education: College code ED'
+        - 'College of Engineering: College code EN'
+        - 'College of Fine Arts: College code FA'
+        - 'School of Nursing & Health Sciences: College code NH'
+        - 'School of Public Policy: College code PP'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["College"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: RESIDENCY_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: RESIDENCY_KEY
+      dimension:
+        is_time: false
+      label: Residency Key
+      description: Residency of the cohort; joins to DIM_RESIDENCY.RESIDENCY_KEY.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(4,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_RESIDENCY", "column": "RESIDENCY_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: FTFT_COHORT_SIZE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: FTFT_COHORT_SIZE
+      label: FTFT Cohort
+      description: 'First-time, full-time, degree-seeking students entering in the fall: the IPEDS cohort
+        and the only valid denominator for retention and graduation rates. Fall 2025: 7,960.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["FTFT Cohort"],
+          "quality_checks": ["not_null"]}'
+    - name: ALL_NEW_FIRST_YEARS
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: ALL_NEW_FIRST_YEARS
+      label: All New First-Year Students
+      description: 'Every new first-year student, adding part-time, non-degree and late admits to the
+        FTFT cohort. Context only: it is the WRONG retention denominator (Fall 2025: 9,699, which turns
+        86.7% into 71.2%).'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["All New First-Year
+          Students"], "quality_checks": ["not_null"]}'
+    - name: RETAINED_SECOND_FALL
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: RETAINED_SECOND_FALL
+      label: Retained to Second Fall
+      description: 'FTFT cohort members enrolled on the census day of the following fall. Fall 2025 cohort:
+        6,902.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Fall-to-Fall
+          Retention Rate"], "quality_checks": ["not_null"]}'
+    - name: GRADUATED_4YR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: GRADUATED_4YR
+      label: Graduated in Four Years
+      description: FTFT cohort members who graduated within four years; populated only for cohorts Fall
+        2022 and earlier, 0 for younger cohorts.
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Graduation
+          Rate"], "quality_checks": ["not_null"]}'
+    - name: COHORT_4YR_OBSERVABLE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COHORT_4YR_OBSERVABLE
+      label: Four-Year Cohort Observable
+      description: 'FTFT cohort size for cohorts old enough to observe a four-year graduation (Fall 2022
+        and earlier), 0 otherwise: the denominator of the four-year rate.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Observable
+          Cohort"], "quality_checks": ["not_null"]}'
+    - name: GRADUATED_6YR
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: GRADUATED_6YR
+      label: Graduated in Six Years
+      description: 'FTFT cohort members who graduated within six years; populated only for cohorts Fall
+        2020 and earlier. Fall 2020 cohort: 4,459.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Graduation
+          Rate"], "quality_checks": ["not_null"]}'
+    - name: COHORT_6YR_OBSERVABLE
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COHORT_6YR_OBSERVABLE
+      label: Six-Year Cohort Observable
+      description: 'FTFT cohort size for cohorts old enough to observe a six-year graduation (Fall 2020
+        and earlier), 0 otherwise: the denominator of the six-year rate. Fall 2020 cohort: 7,048.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "count", "semantic_role": "measure", "unit":
+          "students", "format": "#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Observable
+          Cohort"], "quality_checks": ["not_null"]}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Retention and Graduation Cohort", "role": "fact", "fact_type": "accumulating_snapshot",
+        "grain": "one row per entering fall cohort x campus x college x residency", "row_count": 501,
+        "time_column": "DATE_KEY", "refresh_cadence": "per fall cohort (simulated); latest cohort Fall
+        2025", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_RETENTION_COHORT
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Synthetic cohort counts per segment with retention
+        and graduation outcomes; outcomes too recent to observe are zero."}, "tags": ["fact", "cohort",
+        "retention"]}'
+  - name: FACT_GRANT_ACTIVITY
+    source: HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_GRANT_ACTIVITY
+    primary_key:
+    - GRANT_ACTIVITY_KEY
+    unique_keys:
+    - - DATE_KEY
+      - AWARD_PERIOD_KEY
+    description: 'Monthly sponsored-research spending by award budget period from July 2022 to October
+      2026 (3,281 rows per the repo documentation). DIRECT_COST and INDIRECT_COST are spent in the month.
+      PERIOD_BUDGET_ALLOTMENT spreads the period budget evenly over its twelve months, so its sum through
+      a month is the budget elapsed; AWARD_PERIOD_BUDGET carries the full period budget on the period''s
+      first month row only, so its sum over a whole period is the budget. DATE_KEY is the month end. Grain:
+      one row per month end x award budget period.'
+    ai_context:
+      instructions: 'Grant spend on both calendars: by fiscal year for university finance and by award
+        period for the sponsor''s view of burn. College, not program, and no campus or residency. Spend
+        after 2026-10-31 is not present even where award periods run into 2027 or later.'
+      synonyms:
+      - grant spending
+      - sponsored research
+      - research expenditures
+      examples:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+      - How much sponsored research did we spend in FY2026?
+    fields:
+    - name: GRANT_ACTIVITY_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: GRANT_ACTIVITY_KEY
+      dimension:
+        is_time: false
+      label: Grant Activity Key
+      description: Surrogate key of the monthly row.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(10,0)", "logical_type": "identifier", "semantic_role": "key", "nullable":
+          false, "classification": {"pii": "none", "sensitivity": "internal"}, "quality_checks": ["not_null",
+          "unique"]}'
+    - name: DATE_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DATE_KEY
+      dimension:
+        is_time: true
+      label: Month End Date Key
+      description: Month-end day of the activity; joins to DIM_DATE.DATE_KEY for fiscal, academic and
+        calendar rollups.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(8,0)", "logical_type": "date", "semantic_role": "foreign_key", "nullable":
+          false, "references": {"table": "DIM_DATE", "column": "DATE_KEY"}, "classification": {"pii":
+          "none", "sensitivity": "internal"}, "quality_checks": ["not_null", "relationships"]}'
+    - name: AWARD_PERIOD_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_PERIOD_KEY
+      dimension:
+        is_time: false
+      label: Award Period Key
+      description: Budget period charged; joins to DIM_AWARD_PERIOD.AWARD_PERIOD_KEY (the Award Period
+        level).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(7,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_AWARD_PERIOD", "column": "AWARD_PERIOD_KEY"},
+          "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Award Period"],
+          "quality_checks": ["not_null", "relationships"]}'
+    - name: AWARD_KEY
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_KEY
+      dimension:
+        is_time: false
+      label: Award Key
+      description: Award charged; joins to DIM_AWARD.AWARD_KEY. Not used by the model (it reaches the
+        award through AWARD_PERIOD_KEY).
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(6,0)", "logical_type": "foreign_key", "semantic_role": "foreign_key",
+          "nullable": false, "references": {"table": "DIM_AWARD", "column": "AWARD_KEY"}, "classification":
+          {"pii": "none", "sensitivity": "internal"}, "glossary_terms": ["Sponsored Award"], "quality_checks":
+          ["not_null", "relationships"]}'
+    - name: COLLEGE_NAME
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: COLLEGE_NAME
+      dimension:
+        is_time: false
+      label: College
+      description: 'College holding the award, by name. The model joins it to the College level of the
+        Program Dimension; in SQL group by it directly. FY2026: College of Engineering $15.5M leads.'
+      ai_context:
+        examples:
+        - 'College of Arts & Sciences: College code AS'
+        - 'School of Business: College code BU'
+        - 'School of Computing & Data Science: College code CS'
+        - 'College of Education: College code ED'
+        - 'College of Engineering: College code EN'
+        - 'College of Fine Arts: College code FA'
+        - 'School of Nursing & Health Sciences: College code NH'
+        - 'School of Public Policy: College code PP'
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "VARCHAR(50)", "logical_type": "category", "semantic_role": "attribute",
+          "nullable": false, "classification": {"pii": "none", "sensitivity": "internal"}, "glossary_terms":
+          ["College"], "quality_checks": ["not_null", "accepted_values"]}'
+    - name: PERIOD_BUDGET_ALLOTMENT
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: PERIOD_BUDGET_ALLOTMENT
+      label: Award Budget Allotted
+      description: One twelfth of the period budget on every month of the period, in USD; summed through
+        a month it is the budget elapsed so far, the denominator of burn rate.
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Budget
+          Allotted", "Burn Rate"], "quality_checks": ["not_null"]}'
+    - name: AWARD_PERIOD_BUDGET
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: AWARD_PERIOD_BUDGET
+      label: Award Period Budget
+      description: 'The full period budget in USD, on the period''s first month row only (0 elsewhere),
+        so a sum over any grouping that contains the whole period is the period budget. HSU-1042 Year
+        2: $1,400,000.'
+      ai_context:
+        instructions: Aggregate with sum, additive. A time filter that cuts a period counts its full budget
+          if the first month is inside the window and nothing if not. Use it by award period, not by fiscal
+          month.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Award
+          Period Budget"], "quality_checks": ["not_null"]}'
+    - name: DIRECT_COST
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DIRECT_COST
+      label: Grant Direct Costs
+      description: Direct costs charged to the award in the month, USD.
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Grant
+          Expenditures"], "quality_checks": ["not_null"]}'
+    - name: INDIRECT_COST
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: INDIRECT_COST
+      label: Grant Indirect Costs
+      description: Facilities and administrative (indirect) costs recovered in the month, USD.
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Grant
+          Expenditures", "Indirect Cost Rate"], "quality_checks": ["not_null"]}'
+    - name: TOTAL_COST
+      expression:
+        dialects:
+        - dialect: ANSI_SQL
+          expression: DIRECT_COST + INDIRECT_COST
+      label: Total Cost
+      description: 'Direct plus indirect cost of the month, USD: the base of Grant Expenditures. An SML
+        calculated column, not stored in the table.'
+      ai_context:
+        instructions: Aggregate with sum, additive.
+      custom_extensions:
+      - vendor_name: COMMON
+        data: '{"data_type": "NUMBER(14,2)", "logical_type": "currency", "semantic_role": "measure", "unit":
+          "USD", "format": "$#,##0", "aggregation": "sum", "additivity": "additive", "nullable": false,
+          "classification": {"pii": "none", "sensitivity": "confidential"}, "glossary_terms": ["Grant
+          Expenditures"], "derivation": "DIRECT_COST + INDIRECT_COST, computed by the semantic model.",
+          "derived": true}'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Activity", "role": "fact", "fact_type": "transaction", "grain": "one row
+        per month end x award budget period", "row_count": 3281, "time_column": "DATE_KEY", "refresh_cadence":
+        "monthly (simulated); latest month end 2026-10-31", "lineage": {"source_file": "Snowflake HARBORVIEW_UNIVERSITY_DEMO.UNIVERSITY.FACT_GRANT_ACTIVITY
+        (no CSV in this bundle)", "generator": "harborview-university/data/generate.py, seed 42 (not in
+        the SML repo; not in this bundle)", "method": "Synthetic monthly spend per award period with indirect
+        costs at the award''s rate; budgets allotted evenly by month."}, "tags": ["fact", "finance", "sponsored-research"]}'
+  relationships:
+  - name: enrollment_to_date
+    from: FACT_ENROLLMENT_CENSUS
+    to: DIM_DATE
+    from_columns:
+    - DATE_KEY
+    to_columns:
+    - DATE_KEY
+    ai_context:
+      instructions: Each census row joins its term's census day. Model relationship FACT_ENROLLMENT_CENSUS_Date_Dimension
+        (the trigger of Census Headcount and Census FTE's first-term snapshot).
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one", "role": "census_date"}'
+  - name: enrollment_to_campus
+    from: FACT_ENROLLMENT_CENSUS
+    to: DIM_CAMPUS
+    from_columns:
+    - CAMPUS_KEY
+    to_columns:
+    - CAMPUS_KEY
+    ai_context:
+      instructions: Each census row belongs to one campus.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: enrollment_to_program
+    from: FACT_ENROLLMENT_CENSUS
+    to: DIM_PROGRAM
+    from_columns:
+    - PROGRAM_KEY
+    to_columns:
+    - PROGRAM_KEY
+    ai_context:
+      instructions: Each census row belongs to one program (and through it one college).
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: enrollment_to_classification
+    from: FACT_ENROLLMENT_CENSUS
+    to: DIM_CLASSIFICATION
+    from_columns:
+    - CLASSIFICATION_KEY
+    to_columns:
+    - CLASSIFICATION_KEY
+    ai_context:
+      instructions: Each census row has one class standing.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: enrollment_to_residency
+    from: FACT_ENROLLMENT_CENSUS
+    to: DIM_RESIDENCY
+    from_columns:
+    - RESIDENCY_KEY
+    to_columns:
+    - RESIDENCY_KEY
+    ai_context:
+      instructions: Each census row has one residency.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: retention_to_date
+    from: FACT_RETENTION_COHORT
+    to: DIM_DATE
+    from_columns:
+    - DATE_KEY
+    to_columns:
+    - DATE_KEY
+    ai_context:
+      instructions: Each cohort row joins its entering fall census day, so the Term names the cohort.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one", "role": "cohort_date"}'
+  - name: retention_to_campus
+    from: FACT_RETENTION_COHORT
+    to: DIM_CAMPUS
+    from_columns:
+    - CAMPUS_KEY
+    to_columns:
+    - CAMPUS_KEY
+    ai_context:
+      instructions: Each cohort row belongs to one campus.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: retention_to_program_college
+    from: FACT_RETENTION_COHORT
+    to: DIM_PROGRAM
+    from_columns:
+    - COLLEGE_NAME
+    to_columns:
+    - COLLEGE_NAME
+    ai_context:
+      instructions: 'The model joins the cohort''s college name to the College level of the Program Dimension.
+        In SQL it matches every program of the college, so it fans out: group by FACT_RETENTION_COHORT.COLLEGE_NAME
+        directly, or join to SELECT DISTINCT COLLEGE_NAME FROM DIM_PROGRAM.'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_many"}'
+  - name: retention_to_residency
+    from: FACT_RETENTION_COHORT
+    to: DIM_RESIDENCY
+    from_columns:
+    - RESIDENCY_KEY
+    to_columns:
+    - RESIDENCY_KEY
+    ai_context:
+      instructions: Each cohort row has one residency.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: grant_to_date
+    from: FACT_GRANT_ACTIVITY
+    to: DIM_DATE
+    from_columns:
+    - DATE_KEY
+    to_columns:
+    - DATE_KEY
+    ai_context:
+      instructions: Each grant row joins its month-end day.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one", "role": "month_end_date"}'
+  - name: grant_to_program_college
+    from: FACT_GRANT_ACTIVITY
+    to: DIM_PROGRAM
+    from_columns:
+    - COLLEGE_NAME
+    to_columns:
+    - COLLEGE_NAME
+    ai_context:
+      instructions: 'The model joins the award''s college name to the College level of the Program Dimension.
+        In SQL it fans out over the college''s programs: group by FACT_GRANT_ACTIVITY.COLLEGE_NAME directly.'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_many"}'
+  - name: grant_to_award_period
+    from: FACT_GRANT_ACTIVITY
+    to: DIM_AWARD_PERIOD
+    from_columns:
+    - AWARD_PERIOD_KEY
+    to_columns:
+    - AWARD_PERIOD_KEY
+    ai_context:
+      instructions: Each grant row charges one award budget period (twelve monthly rows per period at
+        most).
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: grant_to_award
+    from: FACT_GRANT_ACTIVITY
+    to: DIM_AWARD
+    from_columns:
+    - AWARD_KEY
+    to_columns:
+    - AWARD_KEY
+    ai_context:
+      instructions: Each grant row belongs to one award. In the warehouse only; the model does not use
+        DIM_AWARD.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  - name: award_period_to_award
+    from: DIM_AWARD_PERIOD
+    to: DIM_AWARD
+    from_columns:
+    - AWARD_KEY
+    to_columns:
+    - AWARD_KEY
+    ai_context:
+      instructions: Each budget period belongs to one award. In the warehouse only.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"cardinality": "many_to_one"}'
+  metrics:
+  - name: census_headcount
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.HEADCOUNT)
+    description: 'Students enrolled on the term''s census day. A snapshot per term: it sums across campus,
+      program, classification and residency, but across time it takes the FIRST term in the period (the
+      model''s semi_additive first_non_empty on the Date Dimension). For an academic or fiscal year that
+      is the fall census, the census of record; for a calendar year it is Spring. Formula: SUM(HEADCOUNT)
+      within one term. Fall 2026: 38,776 (32,602 undergraduate, 6,174 graduate). With no time level in
+      an AtScale query the engine sums every census.'
+    ai_context:
+      instructions: 'Semi-additive: do not sum across FACT_ENROLLMENT_CENSUS.DATE_KEY; take the first
+        value. AtScale metric ''Census Headcount''. Filter or group by exactly one term (or an academic
+        year, which resolves to its fall census).'
+      synonyms:
+      - headcount
+      - enrollment
+      - students
+      - student count
+      examples:
+      - How many students are enrolled this fall, and how many FTE?
+      - How many students did we have in 2026?
+      - Which colleges are growing and which are shrinking, fall over fall?
+      - How is international enrollment doing, and what does it mean for tuition?
+      - Which programmes are growing fastest?
+      - Fall 2026 headcount by campus (the Power BI and Excel table)
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Census Headcount", "type": "semi_additive", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "sum", "additivity": "semi_additive", "non_additive_dimension": {"column": "FACT_ENROLLMENT_CENSUS.DATE_KEY",
+        "window": "first"}, "unit": "students", "format": "#,##0", "default_time_grain": "term", "valid_dimensions":
+        ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.FISCAL_YEAR_NAME",
+        "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME", "DIM_DATE.QUARTER_NAME",
+        "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE", "DIM_PROGRAM.COLLEGE_NAME",
+        "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL", "DIM_CLASSIFICATION.CLASSIFICATION",
+        "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Census Headcount", "Census of Record"]}'
+  - name: census_fte
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.FTE)
+    description: 'Full-time-equivalent students on the census day: credit hours / 15 (undergraduate) or
+      / 12 (graduate), stored per row. A snapshot like Census Headcount, first term in any period. Formula:
+      SUM(FTE) within one term. Fall 2026: 35,379.8.'
+    ai_context:
+      instructions: 'Semi-additive: do not sum across FACT_ENROLLMENT_CENSUS.DATE_KEY; take the first
+        value. AtScale metric ''Census FTE''.'
+      synonyms:
+      - FTE
+      - full-time equivalent
+      examples:
+      - How many students are enrolled this fall, and how many FTE?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Census FTE", "type": "semi_additive", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "sum", "additivity": "semi_additive", "non_additive_dimension": {"column": "FACT_ENROLLMENT_CENSUS.DATE_KEY",
+        "window": "first"}, "unit": "FTE", "format": "#,##0.0", "default_time_grain": "term", "valid_dimensions":
+        ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.FISCAL_YEAR_NAME",
+        "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME", "DIM_DATE.QUARTER_NAME",
+        "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE", "DIM_PROGRAM.COLLEGE_NAME",
+        "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL", "DIM_CLASSIFICATION.CLASSIFICATION",
+        "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["FTE"]}'
+  - name: credit_hours
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.CREDIT_HOURS)
+    description: 'Student credit hours enrolled on census days. Formula: SUM(CREDIT_HOURS). Additive across
+      terms: an academic year''s credit hours is Fall + Spring + Summer. Fall 2026: 516,929.5.'
+    ai_context:
+      instructions: AtScale metric 'Credit Hours'.
+      synonyms:
+      - SCH
+      - student credit hours
+      examples:
+      - How many students are enrolled this fall, and how many FTE?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Credit Hours", "type": "simple", "base_table": "FACT_ENROLLMENT_CENSUS", "aggregation":
+        "sum", "additivity": "additive", "unit": "credit hours", "format": "#,##0.0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Credit Hour"]}'
+  - name: tuition_revenue
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.TUITION_REVENUE)
+    description: 'Tuition charged for census enrollment (credit hours x residency rate). Formula: SUM(TUITION_REVENUE).
+      Additive across terms. Fall 2026: $392,884,569.15; international $83,029,572.79.'
+    ai_context:
+      instructions: AtScale metric 'Tuition Revenue'.
+      synonyms:
+      - tuition
+      - tuition income
+      examples:
+      - How many students are enrolled this fall, and how many FTE?
+      - How is international enrollment doing, and what does it mean for tuition?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Tuition Revenue", "type": "simple", "base_table": "FACT_ENROLLMENT_CENSUS", "aggregation":
+        "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain": "term",
+        "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Tuition Revenue"]}'
+  - name: credit_hours_per_student
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.CREDIT_HOURS) / NULLIF(SUM(FACT_ENROLLMENT_CENSUS.HEADCOUNT),
+          0)
+    description: 'Average credit-hour load on the census day: Credit Hours / Census Headcount, a ratio
+      of sums within one term (undergraduates about 14 in fall and spring, 6 in summer). Never average
+      per-row loads.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{credit_hours}}) / ({{census_headcount}}). Never average a per-row
+        ratio. AtScale metric ''Credit Hours per Student''. Over more than one term the model divides
+        additive credit hours by the first-term headcount; use it per term.'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Credit Hours per Student", "type": "ratio", "numerator": "{{credit_hours}}", "denominator":
+        "{{census_headcount}}", "base_table": "FACT_ENROLLMENT_CENSUS", "aggregation": "none", "additivity":
+        "non_additive", "unit": "credit hours per student", "format": "#,##0.00", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Credit Hour",
+        "Census Headcount"]}'
+  - name: tuition_per_credit_hour
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_ENROLLMENT_CENSUS.TUITION_REVENUE) / NULLIF(SUM(FACT_ENROLLMENT_CENSUS.CREDIT_HOURS),
+          0)
+    description: 'Average tuition rate realised per credit hour: Tuition Revenue / Credit Hours, a ratio
+      of sums. Fall 2026: International $1,464.96, Out-of-State $1,324.04, In-State $496.34.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{tuition_revenue}}) / ({{credit_hours}}). Never average a per-row
+        ratio. AtScale metric ''Tuition per Credit Hour''.'
+      synonyms:
+      - tuition rate
+      - price per credit hour
+      examples:
+      - How is international enrollment doing, and what does it mean for tuition?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Tuition per Credit Hour", "type": "ratio", "numerator": "{{tuition_revenue}}",
+        "denominator": "{{credit_hours}}", "base_table": "FACT_ENROLLMENT_CENSUS", "aggregation": "none",
+        "additivity": "non_additive", "unit": "USD per credit hour", "format": "$#,##0.00", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Tuition Revenue",
+        "Credit Hour"]}'
+  - name: census_headcount_prior_year
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: (SELECT SUM(f.HEADCOUNT) FROM FACT_ENROLLMENT_CENSUS f JOIN DIM_DATE d ON d.DATE_KEY
+          = f.DATE_KEY WHERE d.TERM_KEY = DIM_DATE.PRIOR_YEAR_TERM_KEY)
+    description: 'Census headcount for the same term one academic year earlier (Fall 2026 shows Fall 2025),
+      via DIM_DATE.PRIOR_YEAR_TERM_KEY (the model''s ParallelPeriod on the Academic Calendar). Needs a
+      term or academic year in the query. Fall 2026 row: 37,931.'
+    ai_context:
+      instructions: 'Semi-additive: do not sum across FACT_ENROLLMENT_CENSUS.DATE_KEY; take the first
+        value. AtScale metric ''Census Headcount Prior Year''.'
+      synonyms:
+      - last year's headcount
+      - prior fall headcount
+      examples:
+      - Which colleges are growing and which are shrinking, fall over fall?
+      - Which programmes are growing fastest?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Census Headcount Prior Year", "type": "derived", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "sum", "additivity": "semi_additive", "non_additive_dimension": {"column": "FACT_ENROLLMENT_CENSUS.DATE_KEY",
+        "window": "first"}, "unit": "students", "format": "#,##0", "default_time_grain": "term", "valid_dimensions":
+        ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.FISCAL_YEAR_NAME",
+        "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME", "DIM_DATE.QUARTER_NAME",
+        "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE", "DIM_PROGRAM.COLLEGE_NAME",
+        "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL", "DIM_CLASSIFICATION.CLASSIFICATION",
+        "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Census Headcount"]}'
+  - name: headcount_growth_vs_prior_year
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: ({{census_headcount}} - {{census_headcount_prior_year}}) / NULLIF({{census_headcount_prior_year}},
+          0)
+    description: 'Fall-over-fall (or term-over-term) headcount growth: (Census Headcount - Census Headcount
+      Prior Year) / Census Headcount Prior Year, per term. Fall 2026: School of Computing & Data Science
+      +8.7%, College of Engineering +4.3%, College of Education -4.5%, College of Fine Arts -3.0%.'
+    ai_context:
+      instructions: AtScale metric 'Headcount Growth vs Prior Year'.
+      synonyms:
+      - enrollment growth
+      - fall over fall
+      - YoY headcount
+      examples:
+      - Which colleges are growing and which are shrinking, fall over fall?
+      - How is international enrollment doing, and what does it mean for tuition?
+      - Which programmes are growing fastest?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Headcount Growth vs Prior Year", "type": "derived", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "none", "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Census Headcount"]}'
+  - name: tuition_revenue_prior_year
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: (SELECT SUM(f.TUITION_REVENUE) FROM FACT_ENROLLMENT_CENSUS f JOIN DIM_DATE d ON d.DATE_KEY
+          = f.DATE_KEY WHERE d.TERM_KEY = DIM_DATE.PRIOR_YEAR_TERM_KEY)
+    description: 'Tuition revenue for the same term one academic year earlier, via DIM_DATE.PRIOR_YEAR_TERM_KEY.
+      Fall 2026 row: $377,207,125.67.'
+    ai_context:
+      instructions: AtScale metric 'Tuition Revenue Prior Year'.
+      examples:
+      - How is international enrollment doing, and what does it mean for tuition?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Tuition Revenue Prior Year", "type": "derived", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Tuition Revenue"]}'
+  - name: tuition_revenue_growth_vs_prior_year
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: ({{tuition_revenue}} - {{tuition_revenue_prior_year}}) / NULLIF({{tuition_revenue_prior_year}},
+          0)
+    description: 'Term-over-term tuition growth against the same term a year earlier: (Tuition Revenue
+      - Tuition Revenue Prior Year) / Tuition Revenue Prior Year.'
+    ai_context:
+      instructions: AtScale metric 'Tuition Revenue Growth vs Prior Year'.
+      examples:
+      - How is international enrollment doing, and what does it mean for tuition?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Tuition Revenue Growth vs Prior Year", "type": "derived", "base_table": "FACT_ENROLLMENT_CENSUS",
+        "aggregation": "none", "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "DIM_PROGRAM.COLLEGE_NAME", "DIM_PROGRAM.PROGRAM_NAME", "DIM_PROGRAM.DEGREE_LEVEL", "DIM_CLASSIFICATION.STUDENT_LEVEL",
+        "DIM_CLASSIFICATION.CLASSIFICATION", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Tuition Revenue"]}'
+  - name: ftft_cohort
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.FTFT_COHORT_SIZE)
+    description: 'First-time, full-time, degree-seeking students entering in the fall: the IPEDS cohort
+      and the only valid retention and graduation denominator. Formula: SUM(FTFT_COHORT_SIZE). Additive.
+      Fall 2025: 7,960.'
+    ai_context:
+      instructions: AtScale metric 'FTFT Cohort'.
+      synonyms:
+      - IPEDS cohort
+      - entering cohort
+      examples:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "FTFT Cohort", "type": "simple", "base_table": "FACT_RETENTION_COHORT", "aggregation":
+        "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["FTFT Cohort"]}'
+  - name: all_new_first_year_students
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.ALL_NEW_FIRST_YEARS)
+    description: 'Every new first-year student including part-time, non-degree and late admits. Published
+      so the wrong denominator can be shown; NOT a retention denominator (it understates retention by
+      about 15 points). Formula: SUM(ALL_NEW_FIRST_YEARS). Fall 2025: 9,699.'
+    ai_context:
+      instructions: AtScale metric 'All New First-Year Students'.
+      examples:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "All New First-Year Students", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["All New
+        First-Year Students"]}'
+  - name: retained_to_second_fall
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.RETAINED_SECOND_FALL)
+    description: 'FTFT cohort members enrolled on the following fall''s census day. Formula: SUM(RETAINED_SECOND_FALL).
+      Fall 2025 cohort: 6,902.'
+    ai_context:
+      instructions: AtScale metric 'Retained to Second Fall'.
+      examples:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Retained to Second Fall", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Fall-to-Fall
+        Retention Rate"]}'
+  - name: graduated_in_four_years
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.GRADUATED_4YR)
+    description: 'FTFT cohort members graduating within four years; populated for cohorts Fall 2022 and
+      earlier. Formula: SUM(GRADUATED_4YR).'
+    ai_context:
+      instructions: AtScale metric 'Graduated in Four Years'.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Graduated in Four Years", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Graduation
+        Rate"]}'
+  - name: four_year_cohort_observable
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.COHORT_4YR_OBSERVABLE)
+    description: 'FTFT cohort size of cohorts old enough for a four-year graduation (Fall 2022 and earlier),
+      0 otherwise. Formula: SUM(COHORT_4YR_OBSERVABLE).'
+    ai_context:
+      instructions: AtScale metric 'Four-Year Cohort Observable'.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Four-Year Cohort Observable", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Observable
+        Cohort"]}'
+  - name: graduated_in_six_years
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.GRADUATED_6YR)
+    description: 'FTFT cohort members graduating within six years; populated for cohorts Fall 2020 and
+      earlier. Formula: SUM(GRADUATED_6YR). Fall 2020 cohort: 4,459.'
+    ai_context:
+      instructions: AtScale metric 'Graduated in Six Years'.
+      examples:
+      - What is the six-year graduation rate for the Fall 2020 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Graduated in Six Years", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Graduation
+        Rate"]}'
+  - name: six_year_cohort_observable
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.COHORT_6YR_OBSERVABLE)
+    description: 'FTFT cohort size of cohorts old enough for a six-year graduation (Fall 2020 and earlier),
+      0 otherwise. Formula: SUM(COHORT_6YR_OBSERVABLE). Fall 2020 cohort: 7,048.'
+    ai_context:
+      instructions: AtScale metric 'Six-Year Cohort Observable'.
+      examples:
+      - What is the six-year graduation rate for the Fall 2020 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Six-Year Cohort Observable", "type": "simple", "base_table": "FACT_RETENTION_COHORT",
+        "aggregation": "sum", "additivity": "additive", "unit": "students", "format": "#,##0", "default_time_grain":
+        "term", "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Observable
+        Cohort"]}'
+  - name: fall_to_fall_retention_rate
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.RETAINED_SECOND_FALL) / NULLIF(SUM(FACT_RETENTION_COHORT.FTFT_COHORT_SIZE),
+          0)
+    description: 'Share of the FTFT cohort enrolled the following fall (IPEDS definition): Retained to
+      Second Fall / FTFT Cohort, a ratio of sums at any grouping, never an average of segment rates. Fall
+      2025 cohort: 86.7% (6,902 / 7,960); by college from 89.3% (Engineering) to 81.5% (Education). Divided
+      by All New First-Year Students it would read 71.2%, which is wrong.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{retained_to_second_fall}}) / ({{ftft_cohort}}). Never average a
+        per-row ratio. AtScale metric ''Fall-to-Fall Retention Rate''.'
+      synonyms:
+      - retention rate
+      - first-year retention
+      - persistence rate
+      examples:
+      - What is our fall-to-fall retention rate for the Fall 2025 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Fall-to-Fall Retention Rate", "type": "ratio", "numerator": "{{retained_to_second_fall}}",
+        "denominator": "{{ftft_cohort}}", "base_table": "FACT_RETENTION_COHORT", "aggregation": "none",
+        "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "term", "valid_dimensions":
+        ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.FISCAL_YEAR_NAME",
+        "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME", "DIM_DATE.QUARTER_NAME",
+        "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE", "FACT_RETENTION_COHORT.COLLEGE_NAME",
+        "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Fall-to-Fall Retention Rate", "FTFT Cohort"]}'
+  - name: four_year_graduation_rate
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.GRADUATED_4YR) / NULLIF(SUM(FACT_RETENTION_COHORT.COHORT_4YR_OBSERVABLE),
+          0)
+    description: 'Graduated in Four Years / Four-Year Cohort Observable, a ratio of sums; only cohorts
+      Fall 2022 and earlier count. Fall 2020 cohort: 42.6%.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{graduated_in_four_years}}) / ({{four_year_cohort_observable}}).
+        Never average a per-row ratio. AtScale metric ''Four-Year Graduation Rate''.'
+      synonyms:
+      - on-time graduation rate
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Four-Year Graduation Rate", "type": "ratio", "numerator": "{{graduated_in_four_years}}",
+        "denominator": "{{four_year_cohort_observable}}", "base_table": "FACT_RETENTION_COHORT", "aggregation":
+        "none", "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "term",
+        "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Graduation
+        Rate", "Observable Cohort"]}'
+  - name: six_year_graduation_rate
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_RETENTION_COHORT.GRADUATED_6YR) / NULLIF(SUM(FACT_RETENTION_COHORT.COHORT_6YR_OBSERVABLE),
+          0)
+    description: 'Graduated in Six Years / Six-Year Cohort Observable, a ratio of sums; only cohorts Fall
+      2020 and earlier count, so young cohorts do not dilute it. Fall 2020 cohort: 63.3% (4,459 / 7,048);
+      In-State 64.1%, International 62.5%, Out-of-State 60.6%.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{graduated_in_six_years}}) / ({{six_year_cohort_observable}}). Never
+        average a per-row ratio. AtScale metric ''Six-Year Graduation Rate''.'
+      synonyms:
+      - graduation rate
+      - 150% graduation rate
+      examples:
+      - What is the six-year graduation rate for the Fall 2020 cohort?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Six-Year Graduation Rate", "type": "ratio", "numerator": "{{graduated_in_six_years}}",
+        "denominator": "{{six_year_cohort_observable}}", "base_table": "FACT_RETENTION_COHORT", "aggregation":
+        "none", "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "term",
+        "valid_dimensions": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE",
+        "DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "DIM_CAMPUS.CAMPUS_NAME", "DIM_CAMPUS.CAMPUS_TYPE",
+        "FACT_RETENTION_COHORT.COLLEGE_NAME", "DIM_RESIDENCY.RESIDENCY"], "glossary_terms": ["Graduation
+        Rate", "Observable Cohort"]}'
+  - name: grant_direct_costs
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.DIRECT_COST)
+    description: 'Direct costs charged to sponsored awards. Formula: SUM(DIRECT_COST). Additive.'
+    ai_context:
+      instructions: AtScale metric 'Grant Direct Costs'.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Direct Costs", "type": "simple", "base_table": "FACT_GRANT_ACTIVITY", "aggregation":
+        "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain": "month",
+        "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Grant Expenditures"]}'
+  - name: grant_indirect_costs
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.INDIRECT_COST)
+    description: 'Facilities and administrative (indirect) costs recovered. Formula: SUM(INDIRECT_COST).
+      Additive.'
+    ai_context:
+      instructions: AtScale metric 'Grant Indirect Costs'.
+      synonyms:
+      - F&A
+      - overhead
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Indirect Costs", "type": "simple", "base_table": "FACT_GRANT_ACTIVITY",
+        "aggregation": "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain":
+        "month", "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Grant Expenditures", "Indirect Cost Rate"]}'
+  - name: grant_expenditures
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.DIRECT_COST + FACT_GRANT_ACTIVITY.INDIRECT_COST)
+    description: 'Direct plus indirect costs charged to sponsored awards: SUM(DIRECT_COST + INDIRECT_COST)
+      (the model''s TOTAL_COST column). Additive. By award period it is spend against that budget year;
+      by fiscal year it is a different window. FY2026: $48,723,683.09 (Federal $43,666,034.02).'
+    ai_context:
+      instructions: AtScale metric 'Grant Expenditures'.
+      synonyms:
+      - research spend
+      - sponsored research expenditures
+      - grant spend
+      examples:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+      - How much sponsored research did we spend in FY2026, and from whom?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Expenditures", "type": "simple", "base_table": "FACT_GRANT_ACTIVITY", "aggregation":
+        "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain": "month",
+        "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Grant Expenditures"]}'
+  - name: award_budget_allotted
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.PERIOD_BUDGET_ALLOTMENT)
+    description: 'Period budget spread evenly over its twelve months; summed through a month it is the
+      budget elapsed. Formula: SUM(PERIOD_BUDGET_ALLOTMENT). HSU-1042 Year 2: $1,400,000.04 (rounding
+      of twelve monthly allotments).'
+    ai_context:
+      instructions: AtScale metric 'Award Budget Allotted'.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Award Budget Allotted", "type": "simple", "base_table": "FACT_GRANT_ACTIVITY",
+        "aggregation": "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain":
+        "month", "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Budget Allotted"]}'
+  - name: award_period_budget
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.AWARD_PERIOD_BUDGET)
+    description: 'Full budget of the award period, carried on the period''s first month row, so the sum
+      over a whole period is the budget. Formula: SUM(AWARD_PERIOD_BUDGET). HSU-1042 Year 2: $1,400,000.'
+    ai_context:
+      instructions: AtScale metric 'Award Period Budget'. Meaningful by award period or award, not by
+        fiscal month.
+      examples:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Award Period Budget", "type": "simple", "base_table": "FACT_GRANT_ACTIVITY", "aggregation":
+        "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain": "month",
+        "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Award Period Budget"]}'
+  - name: grant_burn_rate
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.DIRECT_COST + FACT_GRANT_ACTIVITY.INDIRECT_COST) / NULLIF(SUM(FACT_GRANT_ACTIVITY.PERIOD_BUDGET_ALLOTMENT),
+          0)
+    description: 'Grant Expenditures / Award Budget Allotted, a ratio of sums: 100% means spending exactly
+      on the period''s pace. By award period it is the sponsor''s view; by fiscal year it mixes periods.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{grant_expenditures}}) / ({{award_budget_allotted}}). Never average
+        a per-row ratio. AtScale metric ''Grant Burn Rate''.'
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Burn Rate", "type": "ratio", "numerator": "{{grant_expenditures}}", "denominator":
+        "{{award_budget_allotted}}", "base_table": "FACT_GRANT_ACTIVITY", "aggregation": "none", "additivity":
+        "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "month", "valid_dimensions":
+        ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME", "DIM_DATE.ACADEMIC_YEAR_NAME",
+        "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME", "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME",
+        "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE", "DIM_AWARD_PERIOD.SPONSOR_NAME",
+        "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME", "DIM_AWARD_PERIOD.PERIOD_NUMBER"],
+        "glossary_terms": ["Burn Rate"]}'
+  - name: award_period_budget_spent
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.DIRECT_COST + FACT_GRANT_ACTIVITY.INDIRECT_COST) / NULLIF(SUM(FACT_GRANT_ACTIVITY.AWARD_PERIOD_BUDGET),
+          0)
+    description: 'Share of the award period''s full budget spent: Grant Expenditures / Award Period Budget,
+      a ratio of sums over the period''s rows. Meaningful at the Award Period level (or an award, summing
+      its periods). HSU-1042 Year 2: 78.0% ($1,091,999.98 of $1,400,000).'
+    ai_context:
+      instructions: 'Ratio of sums: ({{grant_expenditures}}) / ({{award_period_budget}}). Never average
+        a per-row ratio. AtScale metric ''Award Period Budget Spent''.'
+      synonyms:
+      - budget spent
+      - percent spent
+      examples:
+      - How much of award HSU-1042's Year 2 budget has been spent?
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Award Period Budget Spent", "type": "ratio", "numerator": "{{grant_expenditures}}",
+        "denominator": "{{award_period_budget}}", "base_table": "FACT_GRANT_ACTIVITY", "aggregation":
+        "none", "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "month",
+        "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Award Period Budget", "Award Period"]}'
+  - name: indirect_cost_rate_realised
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: SUM(FACT_GRANT_ACTIVITY.INDIRECT_COST) / NULLIF(SUM(FACT_GRANT_ACTIVITY.DIRECT_COST),
+          0)
+    description: 'Indirect costs as a share of direct costs: Grant Indirect Costs / Grant Direct Costs,
+      a ratio of sums. Federal awards recover about 44% (55% on a modified base), per the model description.'
+    ai_context:
+      instructions: 'Ratio of sums: ({{grant_indirect_costs}}) / ({{grant_direct_costs}}). Never average
+        a per-row ratio. AtScale metric ''Indirect Cost Rate Realised''.'
+      synonyms:
+      - F&A rate
+      - overhead rate
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Indirect Cost Rate Realised", "type": "ratio", "numerator": "{{grant_indirect_costs}}",
+        "denominator": "{{grant_direct_costs}}", "base_table": "FACT_GRANT_ACTIVITY", "aggregation": "none",
+        "additivity": "non_additive", "unit": "pct", "format": "0.0%", "default_time_grain": "month",
+        "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME",
+        "DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.TERM_NAME", "DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME",
+        "DIM_DATE.QUARTER_NAME", "DIM_DATE.MONTH_NAME", "FACT_GRANT_ACTIVITY.COLLEGE_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+        "DIM_AWARD_PERIOD.SPONSOR_NAME", "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+        "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "glossary_terms": ["Indirect Cost Rate"]}'
+  - name: grant_expenditures_fiscal_ytd
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: (SELECT SUM(g.DIRECT_COST + g.INDIRECT_COST) FROM FACT_GRANT_ACTIVITY g JOIN DIM_DATE
+          d ON d.DATE_KEY = g.DATE_KEY WHERE d.FISCAL_YEAR_KEY = DIM_DATE.FISCAL_YEAR_KEY AND d.FULL_DATE
+          <= DIM_DATE.FULL_DATE)
+    description: Grant expenditures from 1 July through the selected fiscal month (the model's PeriodsToDate
+      on the Fiscal Calendar). Needs a fiscal month or quarter in the query.
+    ai_context:
+      instructions: AtScale metric 'Grant Expenditures Fiscal YTD'.
+      synonyms:
+      - FYTD research spend
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Expenditures Fiscal YTD", "type": "derived", "base_table": "FACT_GRANT_ACTIVITY",
+        "aggregation": "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain":
+        "month", "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME"],
+        "glossary_terms": ["Grant Expenditures", "Fiscal Year"]}'
+  - name: grant_expenditures_prior_fiscal_year
+    expression:
+      dialects:
+      - dialect: ANSI_SQL
+        expression: (SELECT SUM(g.DIRECT_COST + g.INDIRECT_COST) FROM FACT_GRANT_ACTIVITY g JOIN DIM_DATE
+          d ON d.DATE_KEY = g.DATE_KEY WHERE d.FISCAL_YEAR_KEY = DIM_DATE.FISCAL_YEAR_KEY - 1)
+    description: 'Grant expenditures for the same fiscal period one year earlier (ParallelPeriod on the
+      Fiscal Calendar: PRIOR_FISCAL_YEAR_MONTH_KEY / _QUARTER_KEY at month and quarter, FISCAL_YEAR_KEY
+      - 1 at year). The expression shows the fiscal-year case.'
+    ai_context:
+      instructions: AtScale metric 'Grant Expenditures Prior Fiscal Year'.
+    custom_extensions:
+    - vendor_name: COMMON
+      data: '{"label": "Grant Expenditures Prior Fiscal Year", "type": "derived", "base_table": "FACT_GRANT_ACTIVITY",
+        "aggregation": "sum", "additivity": "additive", "unit": "USD", "format": "$#,##0", "default_time_grain":
+        "month", "valid_dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_QUARTER_NAME", "DIM_DATE.FISCAL_MONTH_NAME"],
+        "glossary_terms": ["Grant Expenditures", "Fiscal Year"]}'
+  custom_extensions:
+  - vendor_name: COMMON
+    data: '{"domain": "Higher Education", "currency": "USD", "window": {"start": "2018-07-01", "end":
+      "2026-10-31", "grain": "term", "current_period": "2026-10-31"}, "synthetic": true, "glossary": [{"term":
+      "Census Day", "definition": "The fixed day each term when enrollment is counted: 15 September (Fall),
+      1 February (Spring), 15 June (Summer).", "synonyms": ["census date"], "related_terms": ["Census
+      Headcount", "Term"], "columns": ["FACT_ENROLLMENT_CENSUS.DATE_KEY"], "metrics": ["census_headcount",
+      "census_fte"]}, {"term": "Census Headcount", "definition": "Students enrolled on a term''s census
+      day. Fall 2026: 38,776.", "business_rules": "A snapshot: never summed across terms. A year''s headcount
+      is its fall census (the census of record).", "synonyms": ["headcount", "enrollment", "student count"],
+      "related_terms": ["Census of Record", "FTE"], "columns": ["FACT_ENROLLMENT_CENSUS.HEADCOUNT"], "metrics":
+      ["census_headcount", "census_headcount_prior_year", "headcount_growth_vs_prior_year"]}, {"term":
+      "Census of Record", "definition": "The fall census, which is the official headcount for an academic
+      or fiscal year.", "business_rules": "By calendar year the first census is Spring (2026: 35,532),
+      which is not the census of record.", "synonyms": ["official headcount", "fall census"], "related_terms":
+      ["Census Headcount"], "columns": ["DIM_DATE.TERM_TYPE", "DIM_DATE.YEAR_NAME"], "metrics": ["census_headcount"]},
+      {"term": "FTE", "abbreviation": "FTE", "definition": "Full-time-equivalent students: credit hours
+      divided by 15 for undergraduates or 12 for graduates, on the census day.", "business_rules": "A
+      snapshot like headcount.", "synonyms": ["full-time equivalent"], "related_terms": ["Credit Hour"],
+      "columns": ["FACT_ENROLLMENT_CENSUS.FTE"], "metrics": ["census_fte"]}, {"term": "Credit Hour", "definition":
+      "One semester credit hour of enrollment, counted on the census day.", "business_rules": "Additive
+      across terms.", "synonyms": ["SCH", "student credit hour"], "related_terms": ["FTE", "Tuition Revenue"],
+      "columns": ["FACT_ENROLLMENT_CENSUS.CREDIT_HOURS"], "metrics": ["credit_hours", "credit_hours_per_student",
+      "tuition_per_credit_hour"]}, {"term": "Tuition Revenue", "definition": "Tuition charged for census
+      enrollment: credit hours times the residency rate. Tuition only; no state appropriation or auxiliaries.",
+      "synonyms": ["tuition"], "related_terms": ["Residency", "Credit Hour"], "columns": ["FACT_ENROLLMENT_CENSUS.TUITION_REVENUE"],
+      "metrics": ["tuition_revenue", "tuition_per_credit_hour", "tuition_revenue_prior_year", "tuition_revenue_growth_vs_prior_year"]},
+      {"term": "Term", "definition": "An academic term: Fall (16 Aug-31 Dec), Spring (1 Jan-15 May) or
+      Summer (16 May-15 Aug), named ''Fall 2026'' etc.", "synonyms": ["semester", "session"], "related_terms":
+      ["Academic Year", "Census Day"], "columns": ["DIM_DATE.TERM_NAME", "DIM_DATE.TERM_KEY", "DIM_DATE.TERM_TYPE"],
+      "metrics": []}, {"term": "Academic Year", "definition": "Fall through Summer: AY2026-27 is Fall
+      2026, Spring 2027 and Summer 2027.", "business_rules": "The reporting year for enrollment and retention;
+      its headcount is the fall census.", "synonyms": ["AY", "school year"], "related_terms": ["Term",
+      "Fiscal Year"], "columns": ["DIM_DATE.ACADEMIC_YEAR_NAME", "DIM_DATE.ACADEMIC_YEAR_KEY"], "metrics":
+      []}, {"term": "Fiscal Year", "abbreviation": "FY", "definition": "1 July to 30 June, named for the
+      year it ends in: FY2027 started 2026-07-01.", "synonyms": ["financial year"], "related_terms": ["Award
+      Period", "Academic Year"], "columns": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_DATE.FISCAL_YEAR_KEY"],
+      "metrics": ["grant_expenditures_fiscal_ytd", "grant_expenditures_prior_fiscal_year"]}, {"term":
+      "Award Period", "definition": "One twelve-month budget year of a sponsored award, running from the
+      award''s own start date on the sponsor''s calendar. HSU-1042 Year 2 is 2025-09-01 to 2026-08-31.",
+      "business_rules": "Sponsors report on award periods, not fiscal years; a fiscal-year figure is a
+      different window.", "synonyms": ["award year", "budget period", "budget year"], "related_terms":
+      ["Fiscal Year", "Award Period Budget"], "columns": ["DIM_AWARD_PERIOD.AWARD_PERIOD_NAME", "DIM_AWARD_PERIOD.PERIOD_START_DATE",
+      "DIM_AWARD_PERIOD.PERIOD_END_DATE", "FACT_GRANT_ACTIVITY.AWARD_PERIOD_KEY"], "metrics": ["award_period_budget_spent"]},
+      {"term": "Sponsored Award", "definition": "A research grant or contract from an external sponsor,
+      numbered ''HSU-nnnn''.", "synonyms": ["grant", "award", "sponsored project"], "related_terms": ["Award
+      Period", "Sponsor Type"], "columns": ["DIM_AWARD.AWARD_NUMBER", "DIM_AWARD_PERIOD.AWARD_NUMBER",
+      "FACT_GRANT_ACTIVITY.AWARD_KEY"], "metrics": []}, {"term": "Sponsor Type", "definition": "Kind of
+      sponsor: Federal, State, Foundation or Industry.", "synonyms": ["funder type"], "related_terms":
+      ["Sponsored Award"], "columns": ["DIM_AWARD_PERIOD.SPONSOR_TYPE", "DIM_AWARD.SPONSOR_TYPE"], "metrics":
+      []}, {"term": "FTFT Cohort", "abbreviation": "FTFT", "definition": "First-time, full-time, degree-seeking
+      students entering in the fall: the IPEDS cohort.", "business_rules": "The only valid denominator
+      for retention and graduation rates.", "synonyms": ["IPEDS cohort", "first-time full-time cohort"],
+      "related_terms": ["All New First-Year Students", "Fall-to-Fall Retention Rate"], "columns": ["FACT_RETENTION_COHORT.FTFT_COHORT_SIZE",
+      "FACT_RETENTION_COHORT.DATE_KEY"], "metrics": ["ftft_cohort"]}, {"term": "All New First-Year Students",
+      "definition": "Every new first-year student, adding part-time, non-degree and late admits to the
+      FTFT cohort.", "business_rules": "Context only. Using it as the retention denominator is wrong (Fall
+      2025: 71.2% instead of 86.7%).", "synonyms": ["all new freshmen"], "related_terms": ["FTFT Cohort"],
+      "columns": ["FACT_RETENTION_COHORT.ALL_NEW_FIRST_YEARS"], "metrics": ["all_new_first_year_students"]},
+      {"term": "Fall-to-Fall Retention Rate", "definition": "Share of an FTFT cohort enrolled on the following
+      fall''s census day.", "business_rules": "Retained to Second Fall / FTFT Cohort, as a ratio of sums.",
+      "synonyms": ["retention rate", "first-year retention"], "related_terms": ["FTFT Cohort"], "columns":
+      ["FACT_RETENTION_COHORT.RETAINED_SECOND_FALL"], "metrics": ["fall_to_fall_retention_rate", "retained_to_second_fall"]},
+      {"term": "Graduation Rate", "definition": "Share of an FTFT cohort that graduated within four or
+      six years (six years is 150% of normal time).", "business_rules": "Divide only by cohorts old enough
+      to observe the outcome.", "synonyms": ["completion rate"], "related_terms": ["Observable Cohort",
+      "FTFT Cohort"], "columns": ["FACT_RETENTION_COHORT.GRADUATED_4YR", "FACT_RETENTION_COHORT.GRADUATED_6YR"],
+      "metrics": ["four_year_graduation_rate", "six_year_graduation_rate", "graduated_in_four_years",
+      "graduated_in_six_years"]}, {"term": "Observable Cohort", "definition": "The FTFT cohort size of
+      cohorts old enough to observe a graduation outcome: Fall 2022 and earlier for four years, Fall 2020
+      and earlier for six.", "synonyms": [], "related_terms": ["Graduation Rate"], "columns": ["FACT_RETENTION_COHORT.COHORT_4YR_OBSERVABLE",
+      "FACT_RETENTION_COHORT.COHORT_6YR_OBSERVABLE"], "metrics": ["four_year_cohort_observable", "six_year_cohort_observable"]},
+      {"term": "Grant Expenditures", "definition": "Direct plus indirect costs charged to sponsored awards.",
+      "synonyms": ["research expenditures", "sponsored research spend"], "related_terms": ["Award Period",
+      "Indirect Cost Rate"], "columns": ["FACT_GRANT_ACTIVITY.DIRECT_COST", "FACT_GRANT_ACTIVITY.INDIRECT_COST",
+      "FACT_GRANT_ACTIVITY.TOTAL_COST"], "metrics": ["grant_expenditures", "grant_direct_costs", "grant_indirect_costs",
+      "grant_expenditures_fiscal_ytd", "grant_expenditures_prior_fiscal_year"]}, {"term": "Indirect Cost
+      Rate", "definition": "Facilities and administrative (F&A) costs as a share of direct costs: negotiated
+      per award, and realised in spend.", "synonyms": ["F&A rate", "overhead rate"], "related_terms":
+      ["Grant Expenditures"], "columns": ["DIM_AWARD.INDIRECT_COST_RATE", "FACT_GRANT_ACTIVITY.INDIRECT_COST"],
+      "metrics": ["indirect_cost_rate_realised"]}, {"term": "Budget Allotted", "definition": "The award
+      period budget spread evenly over its twelve months; summed through a month it is the budget elapsed.",
+      "synonyms": ["allotment", "budget to date"], "related_terms": ["Burn Rate"], "columns": ["FACT_GRANT_ACTIVITY.PERIOD_BUDGET_ALLOTMENT"],
+      "metrics": ["award_budget_allotted"]}, {"term": "Burn Rate", "definition": "Spend against the budget
+      elapsed so far; 100% is exactly on pace.", "synonyms": ["spend rate"], "related_terms": ["Budget
+      Allotted", "Award Period Budget"], "columns": ["FACT_GRANT_ACTIVITY.PERIOD_BUDGET_ALLOTMENT"], "metrics":
+      ["grant_burn_rate"]}, {"term": "Award Period Budget", "definition": "The full budget of one award
+      period.", "synonyms": ["period budget", "annual award budget"], "related_terms": ["Award Period",
+      "Burn Rate"], "columns": ["FACT_GRANT_ACTIVITY.AWARD_PERIOD_BUDGET", "DIM_AWARD_PERIOD.PERIOD_BUDGET"],
+      "metrics": ["award_period_budget", "award_period_budget_spent"]}, {"term": "Residency", "definition":
+      "Tuition residency status: In-State, Out-of-State or International.", "synonyms": ["tuition status"],
+      "related_terms": ["Tuition Revenue"], "columns": ["DIM_RESIDENCY.RESIDENCY"], "metrics": []}, {"term":
+      "College", "definition": "A college or school of the university; eight in all.", "synonyms": ["school",
+      "faculty"], "related_terms": ["Program"], "columns": ["DIM_PROGRAM.COLLEGE_NAME", "FACT_RETENTION_COHORT.COLLEGE_NAME",
+      "FACT_GRANT_ACTIVITY.COLLEGE_NAME"], "metrics": []}, {"term": "Program", "definition": "A degree
+      program within a college.", "synonyms": ["programme", "major", "degree program"], "related_terms":
+      ["College"], "columns": ["DIM_PROGRAM.PROGRAM_NAME"], "metrics": []}, {"term": "Campus", "definition":
+      "One of the university''s three campuses.", "synonyms": ["site"], "related_terms": [], "columns":
+      ["DIM_CAMPUS.CAMPUS_NAME"], "metrics": []}, {"term": "Student Level", "definition": "Undergraduate
+      or Graduate, with class standing below it.", "synonyms": ["level", "class standing"], "related_terms":
+      ["FTE"], "columns": ["DIM_CLASSIFICATION.STUDENT_LEVEL", "DIM_CLASSIFICATION.CLASSIFICATION"], "metrics":
+      []}], "hierarchies": [{"name": "Academic Calendar", "table": "DIM_DATE", "description": "Academic
+      Year > Term > Day: the calendar for enrollment and retention. A year''s headcount is its fall census;
+      prior-year comparisons use PRIOR_YEAR_TERM_KEY at the Term level.", "levels": [{"name": "Academic
+      Year", "column": "ACADEMIC_YEAR_KEY"}, {"name": "Term", "column": "TERM_KEY"}, {"name": "Day", "column":
+      "DATE_KEY"}]}, {"name": "Fiscal Calendar", "table": "DIM_DATE", "description": "Fiscal Year > Fiscal
+      Quarter > Fiscal Month > Day, 1 July to 30 June: the calendar for university finance and grant spend.",
+      "levels": [{"name": "Fiscal Year", "column": "FISCAL_YEAR_KEY"}, {"name": "Fiscal Quarter", "column":
+      "FISCAL_QUARTER_KEY"}, {"name": "Fiscal Month", "column": "FISCAL_MONTH_KEY"}, {"name": "Day", "column":
+      "DATE_KEY"}]}, {"name": "Calendar", "table": "DIM_DATE", "description": "Year > Quarter > Month
+      > Day. For contrast only: by calendar year the first census is Spring.", "levels": [{"name": "Year",
+      "column": "YEAR_KEY"}, {"name": "Quarter", "column": "QUARTER_KEY"}, {"name": "Month", "column":
+      "MONTH_KEY"}, {"name": "Day", "column": "DATE_KEY"}]}, {"name": "Campus", "table": "DIM_CAMPUS",
+      "description": "Single level: Campus.", "levels": [{"name": "Campus", "column": "CAMPUS_KEY"}]},
+      {"name": "Program", "table": "DIM_PROGRAM", "description": "College > Program. Enrollment joins
+      at Program; retention and grants at College only.", "levels": [{"name": "College", "column": "COLLEGE_NAME"},
+      {"name": "Program", "column": "PROGRAM_KEY"}]}, {"name": "Student Level", "table": "DIM_CLASSIFICATION",
+      "description": "Student Level > Classification.", "levels": [{"name": "Student Level", "column":
+      "STUDENT_LEVEL"}, {"name": "Classification", "column": "CLASSIFICATION_KEY"}]}, {"name": "Residency",
+      "table": "DIM_RESIDENCY", "description": "Single level: Residency.", "levels": [{"name": "Residency",
+      "column": "RESIDENCY_KEY"}]}, {"name": "Award", "table": "DIM_AWARD_PERIOD", "description": "Sponsor
+      Type > Sponsor > Award > Award Period, all from the flattened DIM_AWARD_PERIOD. Grant activity only.",
+      "levels": [{"name": "Sponsor Type", "column": "SPONSOR_TYPE"}, {"name": "Sponsor", "column": "SPONSOR_NAME"},
+      {"name": "Award", "column": "AWARD_KEY"}, {"name": "Award Period", "column": "AWARD_PERIOD_KEY"}]}],
+      "nlqs": [{"id": "NLQ1", "question": "How many students are enrolled this fall, and how many FTE?",
+      "intent": "The Fall 2026 census baseline: headcount, FTE, credit hours and tuition, split undergraduate/graduate.",
+      "metrics": ["census_headcount", "census_fte", "credit_hours", "tuition_revenue"], "dimensions":
+      ["DIM_DATE.TERM_NAME", "DIM_CLASSIFICATION.STUDENT_LEVEL"], "filters": ["DIM_DATE.TERM_NAME = ''Fall
+      2026''"], "time_resolution": "This fall = Fall 2026 census (2026-09-15)", "answer_summary": "38,776
+      students (32,602 undergraduate, 6,174 graduate), 35,379.8 FTE, 516,929.5 credit hours, $392,884,569.15
+      tuition.", "smoke_test": "nlq_smoke_tests.sql#NLQ 1", "provenance": "original", "verified": {"by":
+      "atscale_model", "date": "2026-11-26"}}, {"id": "NLQ2", "question": "How many students did we have
+      in 2026?", "intent": "A year''s headcount; the governed answer is the fall census, not the sum of
+      three censuses.", "metrics": ["census_headcount"], "dimensions": ["DIM_DATE.TERM_NAME", "DIM_DATE.ACADEMIC_YEAR_NAME",
+      "DIM_DATE.YEAR_NAME"], "filters": ["DIM_DATE.TERM_NAME = ''Fall 2026''"], "time_resolution": "2026
+      = the Fall 2026 census of record (AY2026-27)", "answer_summary": "38,776 (Fall 2026; AY2026-27 returns
+      the same). Spring 35,532 + Summer 11,379 + Fall 38,776 = 85,687 is the snapshot trap. By calendar
+      Year 2026 the model returns the Spring census, 35,532.", "smoke_test": "nlq_smoke_tests.sql#NLQ
+      2", "provenance": "original", "verified": {"by": "atscale_model", "date": "2026-11-26"}}, {"id":
+      "NLQ3", "question": "What is our fall-to-fall retention rate for the Fall 2025 cohort?", "intent":
+      "IPEDS retention of the Fall 2025 FTFT cohort, overall and by college, against the wrong denominator.",
+      "metrics": ["fall_to_fall_retention_rate", "retained_to_second_fall", "ftft_cohort", "all_new_first_year_students"],
+      "dimensions": ["DIM_DATE.TERM_NAME", "FACT_RETENTION_COHORT.COLLEGE_NAME"], "filters": ["DIM_DATE.TERM_NAME
+      = ''Fall 2025''"], "time_resolution": "Cohort = Fall 2025 entering cohort (census 2025-09-15), retained
+      at Fall 2026", "answer_summary": "86.7% (6,902 of 7,960). College of Engineering 89.3% to College
+      of Education 81.5%. On all 9,699 new first-years it would read 71.2% (wrong).", "smoke_test": "nlq_smoke_tests.sql#NLQ
+      3", "provenance": "original", "verified": {"by": "atscale_model", "date": "2026-11-26"}}, {"id":
+      "NLQ4", "question": "How much of award HSU-1042''s Year 2 budget has been spent?", "intent": "Spend
+      against one award budget period on the sponsor''s calendar.", "metrics": ["award_period_budget_spent",
+      "grant_expenditures", "award_period_budget"], "dimensions": ["DIM_AWARD_PERIOD.AWARD_PERIOD_NAME",
+      "DIM_AWARD_PERIOD.AWARD_NUMBER", "DIM_AWARD_PERIOD.PERIOD_NUMBER"], "filters": ["DIM_AWARD_PERIOD.AWARD_NUMBER
+      = ''HSU-1042''", "DIM_AWARD_PERIOD.PERIOD_NUMBER = 2"], "time_resolution": "Year 2 = 2025-09-01
+      to 2026-08-31 (award period, not a fiscal year)", "answer_summary": "78.0%: $1,091,999.98 of $1,400,000.
+      The FY2026 window for the same award gives $1,136,573.33, a different window.", "smoke_test": "nlq_smoke_tests.sql#NLQ
+      4", "provenance": "original", "verified": {"by": "atscale_model", "date": "2026-11-26"}}, {"id":
+      "NLQ5", "question": "Which colleges are growing and which are shrinking, fall over fall?", "intent":
+      "Fall 2026 vs Fall 2025 census headcount growth by college.", "metrics": ["headcount_growth_vs_prior_year",
+      "census_headcount", "census_headcount_prior_year"], "dimensions": ["DIM_DATE.TERM_NAME", "DIM_PROGRAM.COLLEGE_NAME"],
+      "filters": ["DIM_DATE.TERM_NAME = ''Fall 2026''"], "time_resolution": "Fall over fall = Fall 2026
+      vs Fall 2025", "answer_summary": "School of Computing & Data Science +8.7%, College of Engineering
+      +4.3%, School of Business +2.8%, School of Nursing & Health Sciences +2.8%, School of Public Policy
+      +0.1%; College of Arts & Sciences -1.4%, College of Fine Arts -3.0%, College of Education -4.5%.",
+      "smoke_test": "nlq_smoke_tests.sql#NLQ 5", "provenance": "original", "verified": {"by": "atscale_model",
+      "date": "2026-11-26"}}, {"id": "NLQ6", "question": "What is the six-year graduation rate for the
+      Fall 2020 cohort?", "intent": "Six-year graduation of the Fall 2020 FTFT cohort, overall and by
+      residency.", "metrics": ["six_year_graduation_rate", "graduated_in_six_years", "six_year_cohort_observable"],
+      "dimensions": ["DIM_DATE.TERM_NAME", "DIM_RESIDENCY.RESIDENCY"], "filters": ["DIM_DATE.TERM_NAME
+      = ''Fall 2020''"], "time_resolution": "Cohort = Fall 2020 entering cohort (the youngest observable
+      for six years)", "answer_summary": "63.3% (4,459 of 7,048). In-State 64.1%, International 62.5%,
+      Out-of-State 60.6%.", "smoke_test": "nlq_smoke_tests.sql#NLQ 6", "provenance": "original", "verified":
+      {"by": "atscale_model", "date": "2026-11-26"}}, {"id": "NLQ7", "question": "How much sponsored research
+      did we spend in FY2026, and from whom?", "intent": "Fiscal-year research spend by sponsor type and
+      by college.", "metrics": ["grant_expenditures"], "dimensions": ["DIM_DATE.FISCAL_YEAR_NAME", "DIM_AWARD_PERIOD.SPONSOR_TYPE",
+      "FACT_GRANT_ACTIVITY.COLLEGE_NAME"], "filters": ["DIM_DATE.FISCAL_YEAR_NAME = ''FY2026''"], "time_resolution":
+      "FY2026 = 2025-07-01 to 2026-06-30", "answer_summary": "$48,723,683.09: Federal $43,666,034.02 (90%),
+      State $2,116,167.61, Foundation $1,726,330.40, Industry $1,215,151.06. College of Engineering $15.5M,
+      School of Nursing & Health Sciences $9.4M, School of Computing & Data Science $8.7M.", "smoke_test":
+      "nlq_smoke_tests.sql#NLQ 7", "provenance": "original", "verified": {"by": "atscale_model", "date":
+      "2026-11-26"}}, {"id": "NLQ8", "question": "How is international enrollment doing, and what does
+      it mean for tuition?", "intent": "International headcount and tuition, Fall 2026 vs Fall 2025, and
+      the rate per credit hour by residency.", "metrics": ["census_headcount", "headcount_growth_vs_prior_year",
+      "tuition_revenue", "tuition_revenue_prior_year", "tuition_revenue_growth_vs_prior_year", "tuition_per_credit_hour"],
+      "dimensions": ["DIM_DATE.TERM_NAME", "DIM_RESIDENCY.RESIDENCY"], "filters": ["DIM_DATE.TERM_NAME
+      IN (''Fall 2025'', ''Fall 2026'')"], "time_resolution": "Fall 2026 vs Fall 2025", "answer_summary":
+      "International 4,490 in Fall 2026, down 5.0% from 4,727; tuition $83.0M from $85.2M; $1,464.96 per
+      credit hour vs $496.34 In-State.", "smoke_test": "nlq_smoke_tests.sql#NLQ 8", "provenance": "original",
+      "verified": {"by": "atscale_model", "date": "2026-11-26"}}, {"id": "NLQ9", "question": "Which programmes
+      are growing fastest?", "intent": "Fall-over-fall headcount growth by program, top of the list.",
+      "metrics": ["headcount_growth_vs_prior_year", "census_headcount", "census_headcount_prior_year"],
+      "dimensions": ["DIM_DATE.TERM_NAME", "DIM_PROGRAM.PROGRAM_NAME"], "filters": ["DIM_DATE.TERM_NAME
+      = ''Fall 2026''"], "time_resolution": "Fall 2026 vs Fall 2025", "answer_summary": "Health Information
+      Management +15.5%, MS Computer Science +12.6%, Data Science +11.1%, Electrical Engineering +10.8%,
+      Biomedical Engineering +10.4%.", "smoke_test": "nlq_smoke_tests.sql#NLQ 9", "provenance": "original",
+      "verified": {"by": "atscale_model", "date": "2026-11-26"}}, {"id": "NLQ10", "question": "Fall 2026
+      headcount by campus (the Power BI and Excel table)", "intent": "The same campus table in every BI
+      tool.", "metrics": ["census_headcount"], "dimensions": ["DIM_DATE.TERM_NAME", "DIM_CAMPUS.CAMPUS_NAME"],
+      "filters": ["DIM_DATE.TERM_NAME = ''Fall 2026''"], "time_resolution": "Fall 2026 census", "answer_summary":
+      "Main campus 26,318; downtown campus 8,982; Northshore 3,476 (total 38,776).", "smoke_test": "nlq_smoke_tests.sql#NLQ
+      10", "provenance": "original", "verified": {"by": "atscale_model", "date": "2026-11-26"}}], "metadata_source":
+      "metadata/catalog.yaml"}'
